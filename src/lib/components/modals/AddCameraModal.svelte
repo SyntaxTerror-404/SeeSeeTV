@@ -240,6 +240,9 @@
               min="1"
               max="65535"
               bind:value={onvifPort}
+              oninput={() => {
+                selectedXaddr = null;
+              }}
               aria-label="ONVIF Port"
               class="tabular h-8 w-[76px] rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[13px] text-[var(--ink-primary)]"
             />

@@ -108,6 +108,28 @@ async fn drain_outputs(
     }
 }
 
+const DEFAULT_FRAME_STEP_90KHZ: u64 = 3_000;
+const MAX_NORMAL_TS_DELTA_90KHZ: u64 = 90_000 * 10;
+
+pub fn advance_monotonic_90khz_ts(
+    prev_raw: Option<u64>,
+    accum: u64,
+    current_raw: u64,
+) -> (Option<u64>, u64) {
+    let Some(prev) = prev_raw else {
+        return (Some(current_raw), 0);
+    };
+    let delta = current_raw.wrapping_sub(prev) & 0xFFFF_FFFF;
+    let step = if delta > 0 && delta <= MAX_NORMAL_TS_DELTA_90KHZ {
+        delta
+    } else if delta == 0 {
+        0
+    } else {
+        DEFAULT_FRAME_STEP_90KHZ
+    };
+    (Some(current_raw), accum.saturating_add(step))
+}
+
 async fn run_peer_loop(
     mut rtc: Rtc,
     socket: UdpSocket,
@@ -120,7 +142,8 @@ async fn run_peer_loop(
     let mut video_mid: Option<Mid> = None;
     let mut connected = false;
     let mut awaiting_keyframe = true;
-    let mut base_ts_90khz: Option<u64> = None;
+    let mut prev_raw_ts: Option<u64> = None;
+    let mut accum_ts_90khz: u64 = 0;
 
     loop {
         let Some(timeout) = drain_outputs(&mut rtc, &socket, &mut video_mid, &mut connected).await
@@ -189,9 +212,11 @@ async fn run_peer_loop(
                             continue;
                         };
 
-                        let base = *base_ts_90khz.get_or_insert(au.timestamp_90khz);
-                        let rel_ts = au.timestamp_90khz.wrapping_sub(base);
-                        let media_time = MediaTime::new(rel_ts, Frequency::NINETY_KHZ);
+                        let (next_prev, next_accum) =
+                            advance_monotonic_90khz_ts(prev_raw_ts, accum_ts_90khz, au.timestamp_90khz);
+                        prev_raw_ts = next_prev;
+                        accum_ts_90khz = next_accum;
+                        let media_time = MediaTime::new(accum_ts_90khz, Frequency::NINETY_KHZ);
                         if writer.write(pt, Instant::now(), media_time, &*au.data).is_err() {
                             awaiting_keyframe = true;
                         }
@@ -212,7 +237,7 @@ mod tests {
     use std::net::{IpAddr, Ipv4Addr, SocketAddr};
     use std::time::Instant;
 
-    use super::accept_loopback_offer;
+    use super::{accept_loopback_offer, advance_monotonic_90khz_ts};
 
     const SAMPLE_BROWSER_H264_OFFER: &str = "\
 v=0\r\n\
@@ -246,5 +271,19 @@ a=fmtp:97 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42001f
         assert!(answer.contains("54321"));
         assert!(answer.contains("H264/90000"));
         assert!(answer.contains("a=sendonly"));
+    }
+
+    #[test]
+    fn monotonic_90khz_ts_handles_wraparound_and_profile_switch_jumps() {
+        let (prev, ts) = advance_monotonic_90khz_ts(None, 0, 0xFFFF_F000);
+        assert_eq!(ts, 0);
+
+        // Wrap past 32-bit boundary (+6000 ticks)
+        let (prev, ts) = advance_monotonic_90khz_ts(prev, ts, 0x0000_0770);
+        assert_eq!(ts, 6_000);
+
+        // Large backward jump (e.g. profile switch to new substream RTP clock)
+        let (_prev, ts) = advance_monotonic_90khz_ts(prev, ts, 500_000_000);
+        assert_eq!(ts, 9_000);
     }
 }

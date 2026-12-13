@@ -23,60 +23,120 @@ function waitForIceGathering(pc: RTCPeerConnection, timeoutMs = 400): Promise<vo
   });
 }
 
-export class WebRtcStreamClient {
-  private pc: RTCPeerConnection | null = null;
-  private closed = false;
+interface SharedPeerEntry {
+  pc: RTCPeerConnection;
+  stream: MediaStream | null;
+  consumers: Set<HTMLVideoElement>;
+  closed: boolean;
+}
 
-  async connect(
-    cameraId: string,
-    profileToken: string | null,
-    videoEl: HTMLVideoElement
-  ): Promise<void> {
-    const pc = new RTCPeerConnection({ iceServers: [] });
-    this.pc = pc;
+const activePeers = new Map<string, SharedPeerEntry>();
 
-    pc.ontrack = (ev) => {
-      if (this.closed) return;
+function attachStream(videoEl: HTMLVideoElement, stream: MediaStream) {
+  if (videoEl.srcObject !== stream) {
+    videoEl.srcObject = stream;
+    void videoEl.play().catch(() => {});
+  }
+}
+
+async function connectSharedPeer(
+  cameraId: string,
+  entry: SharedPeerEntry,
+  profileToken: string | null,
+  onError: (err: unknown) => void
+) {
+  try {
+    entry.pc.ontrack = (ev) => {
+      if (entry.closed) return;
       const stream = ev.streams[0] ?? new MediaStream([ev.track]);
-      if (videoEl.srcObject !== stream) {
-        videoEl.srcObject = stream;
-        void videoEl.play().catch(() => {});
+      entry.stream = stream;
+      for (const el of entry.consumers) {
+        attachStream(el, stream);
       }
     };
 
-    pc.addTransceiver('video', { direction: 'recvonly' });
+    entry.pc.addTransceiver('video', { direction: 'recvonly' });
 
-    const offer = await pc.createOffer();
-    if (this.closed) return;
+    const offer = await entry.pc.createOffer();
+    if (entry.closed) return;
 
-    await pc.setLocalDescription(offer);
-    await waitForIceGathering(pc, 400);
-    if (this.closed) return;
+    await entry.pc.setLocalDescription(offer);
+    await waitForIceGathering(entry.pc, 400);
+    if (entry.closed) return;
 
-    const localSdp = pc.localDescription?.sdp ?? offer.sdp;
+    const localSdp = entry.pc.localDescription?.sdp ?? offer.sdp;
     if (!localSdp) {
       throw new Error('Failed to generate WebRTC SDP offer');
     }
 
     const answer = await streamStart(cameraId, profileToken, localSdp);
-    if (this.closed) {
+    if (entry.closed) {
       void streamStop(cameraId).catch(() => {});
       return;
     }
 
-    await pc.setRemoteDescription({
+    await entry.pc.setRemoteDescription({
       type: 'answer',
       sdp: answer.sdpAnswer
     });
+  } catch (err) {
+    if (!entry.closed) {
+      onError(err);
+    }
+  }
+}
+
+export function acquireWebRtcStream(
+  cameraId: string,
+  profileToken: string | null,
+  videoEl: HTMLVideoElement,
+  onError: (err: unknown) => void,
+  forceRestart = false
+): () => void {
+  if (forceRestart) {
+    const prev = activePeers.get(cameraId);
+    if (prev) {
+      prev.closed = true;
+      prev.pc.ontrack = null;
+      prev.pc.close();
+      activePeers.delete(cameraId);
+      void streamStop(cameraId).catch(() => {});
+    }
   }
 
-  async disconnect(cameraId: string): Promise<void> {
-    this.closed = true;
-    if (this.pc) {
-      this.pc.ontrack = null;
-      this.pc.close();
-      this.pc = null;
+  let entry = activePeers.get(cameraId);
+  if (!entry) {
+    entry = {
+      pc: new RTCPeerConnection({ iceServers: [] }),
+      stream: null,
+      consumers: new Set([videoEl]),
+      closed: false
+    };
+    activePeers.set(cameraId, entry);
+    void connectSharedPeer(cameraId, entry, profileToken, onError);
+  } else {
+    entry.consumers.add(videoEl);
+    if (entry.stream) {
+      attachStream(videoEl, entry.stream);
     }
-    await streamStop(cameraId).catch(() => {});
   }
+
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    videoEl.srcObject = null;
+
+    const current = activePeers.get(cameraId);
+    if (!current || current !== entry) return;
+
+    current.consumers.delete(videoEl);
+    if (current.consumers.size === 0) {
+      current.closed = true;
+      current.pc.ontrack = null;
+      current.pc.close();
+      activePeers.delete(cameraId);
+      void streamStop(cameraId).catch(() => {});
+    }
+  };
 }

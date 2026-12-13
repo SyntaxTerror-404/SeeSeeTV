@@ -157,7 +157,7 @@ pub async fn discover_onvif_cameras(timeout_ms: u64) -> Result<Vec<DiscoveredCam
 
 fn discover_blocking(timeout: Duration) -> Result<Vec<DiscoveredCameraDto>, AppError> {
     let dest = SocketAddr::V4(SocketAddrV4::new(WS_DISCOVERY_MULTICAST, WS_DISCOVERY_PORT));
-    let mut sockets = Vec::new();
+    let mut sockets: Vec<std::net::UdpSocket> = Vec::new();
 
     for iface_ip in active_ipv4_interfaces() {
         let Ok(sock) = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP)) else {
@@ -177,7 +177,7 @@ fn discover_blocking(timeout: Duration) -> Result<Vec<DiscoveredCameraDto>, AppE
         let _ = sock.send_to(probe_nvt.as_bytes(), &dest.into());
         let _ = sock.send_to(probe_dev.as_bytes(), &dest.into());
 
-        sockets.push(sock);
+        sockets.push(sock.into());
     }
 
     if sockets.is_empty() {
@@ -189,7 +189,7 @@ fn discover_blocking(timeout: Duration) -> Result<Vec<DiscoveredCameraDto>, AppE
     let deadline = Instant::now() + timeout;
     let mut seen = HashSet::new();
     let mut discovered = Vec::new();
-    let mut buf = vec![std::mem::MaybeUninit::new(0u8); 16_384];
+    let mut buf = [0u8; 16_384];
 
     while Instant::now() < deadline {
         for sock in &sockets {
@@ -197,15 +197,8 @@ fn discover_blocking(timeout: Duration) -> Result<Vec<DiscoveredCameraDto>, AppE
                 break;
             }
             if let Ok((len, addr)) = sock.recv_from(&mut buf) {
-                let bytes: Vec<u8> = buf[..len]
-                    .iter()
-                    .map(|m| unsafe { m.assume_init() })
-                    .collect();
-                let xml = String::from_utf8_lossy(&bytes);
-                let source_ip = addr
-                    .as_socket()
-                    .map(|s| s.ip())
-                    .unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED));
+                let xml = String::from_utf8_lossy(&buf[..len]);
+                let source_ip = addr.ip();
                 for cam in parse_probe_match(&xml, source_ip) {
                     let key = format!("{}:{}", cam.ip, cam.xaddr);
                     if seen.insert(key) {

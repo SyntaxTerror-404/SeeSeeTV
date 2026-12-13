@@ -358,10 +358,12 @@ class AppStore {
 
     if (this.runningInTauri) {
       await streamSwitchProfile(id, profileToken);
-      this.reconnectNonce = {
-        ...this.reconnectNonce,
-        [id]: (this.reconnectNonce[id] ?? 0) + 1
-      };
+      if (cam.status === 'offline' || cam.status === 'auth_error') {
+        this.reconnectNonce = {
+          ...this.reconnectNonce,
+          [id]: (this.reconnectNonce[id] ?? 0) + 1
+        };
+      }
     }
   }
 

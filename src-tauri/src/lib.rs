@@ -7,14 +7,14 @@ pub mod state;
 pub mod storage;
 
 use std::sync::Arc;
-use tauri::Manager;
+use tauri::{Manager, RunEvent};
 
 use state::AppState;
 use storage::{Database, KeyringCredentialStore};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .setup(|app| {
             let app_data_dir = app.path().app_data_dir()?;
             let db_path = app_data_dir.join("seeseetv.db");
@@ -36,6 +36,13 @@ pub fn run() {
             commands::stream::stream_switch_profile,
             commands::stream::set_host_hevc_support,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running SeeSeeTV");
+        .build(tauri::generate_context!())
+        .expect("error while building SeeSeeTV");
+
+    app.run(|app_handle, event| {
+        if let RunEvent::Exit = event {
+            let state = app_handle.state::<AppState>();
+            tauri::async_runtime::block_on(state.media.shutdown_all());
+        }
+    });
 }

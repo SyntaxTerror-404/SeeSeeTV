@@ -1,6 +1,7 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { isTauri } from '../../ipc/client';
-  import { WebRtcStreamClient } from '../../media/webrtc';
+  import { acquireWebRtcStream } from '../../media/webrtc';
   import { app } from '../../stores/app.svelte';
   import type { Camera } from '../../types';
 
@@ -184,25 +185,31 @@
     drawScene();
   });
 
+  let lastReconnectNonce = 0;
+
   $effect(() => {
     if (!runningInTauri || !videoEl) return;
     const camId = camera.id;
-    const profileToken = camera.activeProfileToken ?? camera.preferredProfileToken ?? null;
-    void (app.reconnectNonce[camId] ?? 0);
+    const nonce = app.reconnectNonce[camId] ?? 0;
+    const forceRestart = nonce !== lastReconnectNonce;
+    lastReconnectNonce = nonce;
+    const profileToken = untrack(
+      () => camera.activeProfileToken ?? camera.preferredProfileToken ?? null
+    );
     const el = videoEl;
 
-    const client = new WebRtcStreamClient();
-    void client.connect(camId, profileToken, el).catch((err: unknown) => {
-      if (camera.id === camId) {
-        camera.status = 'offline';
-        camera.lastError = err instanceof Error ? err.message : String(err);
-      }
-    });
-
-    return () => {
-      void client.disconnect(camId);
-      el.srcObject = null;
-    };
+    return acquireWebRtcStream(
+      camId,
+      profileToken,
+      el,
+      (err) => {
+        if (camera.id === camId) {
+          camera.status = 'offline';
+          camera.lastError = err instanceof Error ? err.message : String(err);
+        }
+      },
+      forceRestart
+    );
   });
 </script>
 
