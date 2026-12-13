@@ -84,10 +84,12 @@ impl OnvifClientContext {
             return Ok(None);
         }
 
-        let cached_offset = *self.clock_offsets.lock().await.get(&camera.id).unwrap_or(&Duration::zero());
-        let has_cached = self.clock_offsets.lock().await.contains_key(&camera.id);
-        let offset = if has_cached {
-            cached_offset
+        let cached_offset = {
+            let guard = self.clock_offsets.lock().await;
+            guard.get(&camera.id).copied()
+        };
+        let offset = if let Some(cached) = cached_offset {
+            cached
         } else if let Some(ref device_xaddr) = camera.xaddr {
             let computed = match device::get_system_date_and_time(&self.soap, device_xaddr).await {
                 Ok(cam_utc) => auth::compute_clock_offset(cam_utc, Utc::now()),

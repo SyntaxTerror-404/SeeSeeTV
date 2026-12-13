@@ -384,7 +384,7 @@
 
   <div class="pointer-events-none absolute top-3 right-3 left-3 flex items-center justify-between gap-2">
     <span
-      class="tabular inline-flex min-w-0 max-w-[calc(100%-96px)] items-center gap-2 rounded-[var(--r-ctrl)] border border-white/15 bg-black/75 px-2.5 py-1 text-[11px] text-white backdrop-blur-md"
+      class="tabular inline-flex min-w-0 max-w-[calc(100%-84px)] overflow-hidden items-center gap-2 rounded-[var(--r-ctrl)] border border-white/15 bg-black/75 px-2.5 py-1 text-[11px] text-white backdrop-blur-md"
     >
       <span
         class="h-[7px] w-[7px] shrink-0 rounded-full"

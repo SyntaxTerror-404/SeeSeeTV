@@ -62,6 +62,16 @@
   let draftPresetId = $state<string>('');
   let draftDwellSecs = $state<number>(8);
 
+  let lastDrawerCamId = '';
+  $effect(() => {
+    const camId = app.activeCamera?.id ?? '';
+    if (camId !== lastDrawerCamId) {
+      lastDrawerCamId = camId;
+      presetFormOpen = false;
+      tourBuilderOpen = false;
+    }
+  });
+
   function toggleTourBuilder() {
     if (tourBuilderOpen) {
       tourBuilderOpen = false;
@@ -445,6 +455,19 @@
               >
                 Save Tour
               </button>
+              {#if activeCamera.tours && activeCamera.tours.length > 0}
+                {@const existingTourId = activeCamera.tours[0].id}
+                <button
+                  type="button"
+                  onclick={() => {
+                    void app.deleteTour(existingTourId);
+                    tourBuilderOpen = false;
+                  }}
+                  class="rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] px-2 py-1 text-[11px] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                >
+                  Delete
+                </button>
+              {/if}
               <button
                 type="button"
                 onclick={() => (tourBuilderOpen = false)}

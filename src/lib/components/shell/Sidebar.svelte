@@ -51,16 +51,20 @@
     }
   }
 
+  function resetPointerDrag() {
+    dragSourceId = null;
+    dragPointerId = null;
+    dragActive = false;
+    dragOverIdx = null;
+  }
+
   function finishPointerDrag(e: PointerEvent) {
     if (!dragSourceId || e.pointerId !== dragPointerId) return;
     const sourceId = dragSourceId;
     const targetIdx = dragOverIdx;
     const wasActive = dragActive;
 
-    dragSourceId = null;
-    dragPointerId = null;
-    dragActive = false;
-    dragOverIdx = null;
+    resetPointerDrag();
 
     if (!wasActive || targetIdx === null) return;
     suppressNextClick = true;
@@ -94,6 +98,7 @@
   onpointermove={handleWindowPointerMove}
   onpointerup={finishPointerDrag}
   onpointercancel={finishPointerDrag}
+  onblur={resetPointerDrag}
 />
 
 {#if app.sidebarOpen}

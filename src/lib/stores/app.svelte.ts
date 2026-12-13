@@ -301,12 +301,6 @@ class AppStore {
     return this.patrolStateByCamera[cam.id]?.active ?? false;
   }
 
-  get activePatrol(): PtzTourStateEvent | null {
-    const cam = this.activeCamera;
-    if (!cam) return null;
-    return this.patrolStateByCamera[cam.id] ?? null;
-  }
-
   get playbackSpeed(): number {
     return PLAYBACK_SPEEDS[this.playbackSpeedIndex];
   }
@@ -495,6 +489,12 @@ class AppStore {
   }
 
   async deleteCamera(id: string): Promise<void> {
+    this.clearImagingDebounce(id);
+    this.clearMockPatrol(id);
+    if (this.movingCameraId === id) {
+      this.clearPtzKeepalive();
+      this.movingCameraId = null;
+    }
     if (this.runningInTauri) {
       await ipcDeleteCamera(id);
     }
@@ -502,16 +502,16 @@ class AppStore {
     if (this.activeCameraId === id) {
       this.activeCameraId = this.cameras[0]?.id ?? '';
     }
-    if (this.hevcAlerts[id]) {
-      const next = { ...this.hevcAlerts };
+    const dropKey = <T>(record: Record<string, T>): Record<string, T> => {
+      if (!(id in record)) return record;
+      const next = { ...record };
       delete next[id];
-      this.hevcAlerts = next;
-    }
-    if (this.qualityOverrides[id]) {
-      const next = { ...this.qualityOverrides };
-      delete next[id];
-      this.qualityOverrides = next;
-    }
+      return next;
+    };
+    this.hevcAlerts = dropKey(this.hevcAlerts);
+    this.qualityOverrides = dropKey(this.qualityOverrides);
+    this.deviceInfoByCamera = dropKey(this.deviceInfoByCamera);
+    this.patrolStateByCamera = dropKey(this.patrolStateByCamera);
     this.syncVisibleStreamProfiles();
   }
 
@@ -602,17 +602,6 @@ class AppStore {
     this.inspectorTab = tab;
     if (tab === 'imaging' && this.activeCameraId && this.runningInTauri) {
       void this.loadImagingAndDeviceInfo(this.activeCameraId);
-    }
-  }
-
-  openInspectorTab(tab: 'ptz' | 'imaging') {
-    this.inspectorTab = tab;
-    this.inspectorOpen = true;
-    if (this.activeCameraId && this.runningInTauri) {
-      void this.loadPtzData(this.activeCameraId, false);
-      if (tab === 'imaging') {
-        void this.loadImagingAndDeviceInfo(this.activeCameraId);
-      }
     }
   }
 
@@ -808,11 +797,6 @@ class AppStore {
     sendMove();
     // Renew before the mandatory 2.5s Rust dead-man timeout
     this.ptzKeepaliveTimer = setInterval(sendMove, 1200);
-  }
-
-  nudgePtz(dx: number, dy: number, dz = 0) {
-    // Legacy signature compatibility: dx previously used +1 for left, -1 for right; convert to ONVIF (+1 right, -1 left)
-    this.startPtzMove(-dx, dy, dz);
   }
 
   stopPtz() {
