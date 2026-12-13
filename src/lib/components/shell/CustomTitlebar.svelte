@@ -42,18 +42,20 @@
     >
       <button
         type="button"
+        aria-pressed={app.mode === 'live'}
         onclick={() => app.setMode('live')}
         class="rounded-[var(--r-ctrl)] px-2.5 py-1 text-[12px] font-medium transition-colors duration-150 {app.mode === 'live'
-          ? 'bg-[var(--invert-bg)] text-[var(--invert-ink)]'
+          ? 'bg-[var(--invert-bg)] text-[var(--invert-ink)] hover:opacity-90 active:opacity-80'
           : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'}"
       >
         Live
       </button>
       <button
         type="button"
+        aria-pressed={app.mode === 'playback'}
         onclick={() => app.setMode('playback')}
         class="rounded-[var(--r-ctrl)] px-2.5 py-1 text-[12px] font-medium transition-colors duration-150 {app.mode === 'playback'
-          ? 'bg-[var(--invert-bg)] text-[var(--invert-ink)]'
+          ? 'bg-[var(--invert-bg)] text-[var(--invert-ink)] hover:opacity-90 active:opacity-80'
           : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'}"
       >
         Playback
@@ -64,10 +66,11 @@
   <div class="flex items-center gap-1">
     <button
       type="button"
+      aria-pressed={app.pipOpen}
       onclick={() => app.togglePip()}
       title="Mini-Player"
       class="inline-flex h-[26px] items-center gap-1.5 rounded-[var(--r-ctrl)] px-2 text-[12px] font-medium transition-colors duration-150 {app.pipOpen
-        ? 'bg-[var(--invert-bg)] text-[var(--invert-ink)]'
+        ? 'bg-[var(--invert-bg)] text-[var(--invert-ink)] hover:opacity-90 active:opacity-80'
         : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'}"
     >
       <Icon name="pip" size={13} />
@@ -76,11 +79,12 @@
 
     <button
       type="button"
+      aria-pressed={app.sidebarOpen}
       onclick={() => app.toggleSidebar()}
       title="Toggle Sidebar"
       aria-label="Toggle Sidebar"
       class="inline-flex h-[26px] items-center justify-center rounded-[var(--r-ctrl)] px-2 transition-colors duration-150 {app.sidebarOpen
-        ? 'bg-[var(--invert-bg)] text-[var(--invert-ink)]'
+        ? 'bg-[var(--invert-bg)] text-[var(--invert-ink)] hover:opacity-90 active:opacity-80'
         : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'}"
     >
       <Icon name="sidebar" size={13} />
@@ -88,11 +92,12 @@
 
     <button
       type="button"
+      aria-pressed={app.inspectorOpen}
       onclick={() => app.toggleInspector()}
       title="Toggle Inspector"
       aria-label="Toggle Inspector"
       class="inline-flex h-[26px] items-center justify-center rounded-[var(--r-ctrl)] px-2 transition-colors duration-150 {app.inspectorOpen
-        ? 'bg-[var(--invert-bg)] text-[var(--invert-ink)]'
+        ? 'bg-[var(--invert-bg)] text-[var(--invert-ink)] hover:opacity-90 active:opacity-80'
         : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'}"
     >
       <Icon name="inspector" size={13} />
@@ -103,7 +108,7 @@
         type="button"
         onclick={handleMinimize}
         aria-label="Minimize"
-        class="flex h-[26px] w-[32px] items-center justify-center rounded-[var(--r-ctrl)] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+        class="flex h-[26px] w-[32px] items-center justify-center rounded-[var(--r-ctrl)] text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
       >
         <Icon name="minimize" size={12} />
       </button>
@@ -111,7 +116,7 @@
         type="button"
         onclick={handleMaximize}
         aria-label="Maximize"
-        class="flex h-[26px] w-[32px] items-center justify-center rounded-[var(--r-ctrl)] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+        class="flex h-[26px] w-[32px] items-center justify-center rounded-[var(--r-ctrl)] text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
       >
         <Icon name="maximize" size={12} />
       </button>
@@ -119,7 +124,7 @@
         type="button"
         onclick={handleClose}
         aria-label="Close"
-        class="flex h-[26px] w-[32px] items-center justify-center rounded-[var(--r-ctrl)] text-[var(--ink-secondary)] hover:bg-[#C42B1C] hover:text-white"
+        class="flex h-[26px] w-[32px] items-center justify-center rounded-[var(--r-ctrl)] text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[#C42B1C] hover:text-white"
       >
         <Icon name="close" size={12} />
       </button>

@@ -183,7 +183,7 @@
                   <button
                     type="button"
                     onclick={() => selectDiscovered(dev)}
-                    class="shrink-0 rounded-[var(--r-ctrl)] bg-[var(--invert-bg)] px-2.5 py-1 text-[12px] font-medium text-[var(--invert-ink)]"
+                    class="shrink-0 rounded-[var(--r-ctrl)] bg-[var(--invert-bg)] px-2.5 py-1 text-[12px] font-medium text-[var(--invert-ink)] transition-opacity duration-150 hover:opacity-90 active:opacity-80"
                   >
                     Select
                   </button>
@@ -203,7 +203,7 @@
               <button
                 type="button"
                 onclick={() => app.addCamera(dev.name, dev.ip)}
-                class="rounded-[var(--r-ctrl)] bg-[var(--invert-bg)] px-2.5 py-1 text-[12px] font-medium text-[var(--invert-ink)]"
+                class="rounded-[var(--r-ctrl)] bg-[var(--invert-bg)] px-2.5 py-1 text-[12px] font-medium text-[var(--invert-ink)] transition-opacity duration-150 hover:opacity-90 active:opacity-80"
               >
                 Add
               </button>
@@ -272,6 +272,7 @@
           <div class="inline-flex gap-1 rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5">
             <button
               type="button"
+              aria-pressed={transport === 'tcp'}
               onclick={() => (transport = 'tcp')}
               class="rounded-[var(--r-ctrl)] px-2.5 py-0.5 text-[11px] font-medium transition-colors duration-150 {transport === 'tcp'
                 ? 'bg-[var(--invert-bg)] text-[var(--invert-ink)]'
@@ -281,6 +282,7 @@
             </button>
             <button
               type="button"
+              aria-pressed={transport === 'udp'}
               onclick={() => (transport = 'udp')}
               class="rounded-[var(--r-ctrl)] px-2.5 py-0.5 text-[11px] font-medium transition-colors duration-150 {transport === 'udp'
                 ? 'bg-[var(--invert-bg)] text-[var(--invert-ink)]'
@@ -311,7 +313,7 @@
           <button
             type="submit"
             disabled={!target.trim() || connecting}
-            class="rounded-[var(--r-ctrl)] bg-[var(--invert-bg)] px-3 py-1.5 text-[12px] font-semibold text-[var(--invert-ink)] disabled:opacity-50"
+            class="rounded-[var(--r-ctrl)] bg-[var(--invert-bg)] px-3 py-1.5 text-[12px] font-semibold text-[var(--invert-ink)] transition-opacity duration-150 hover:opacity-90 active:opacity-80 disabled:opacity-50"
           >
             {connecting ? 'Connecting…' : 'Connect'}
           </button>

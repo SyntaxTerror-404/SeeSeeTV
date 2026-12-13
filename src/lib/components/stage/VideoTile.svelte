@@ -293,7 +293,7 @@
             e.stopPropagation();
             void app.switchCameraProfile(camera.id, h264.token);
           }}
-          class="rounded-[var(--r-ctrl)] bg-[var(--invert-bg)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--invert-ink)]"
+          class="rounded-[var(--r-ctrl)] bg-[var(--invert-bg)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--invert-ink)] transition-opacity duration-150 hover:opacity-90 active:opacity-80"
         >
           Switch to H.264
         </button>
@@ -312,7 +312,7 @@
           e.stopPropagation();
           app.reconnectCamera(camera.id);
         }}
-        class="rounded-[var(--r-ctrl)] bg-[var(--invert-bg)] px-3 py-1.5 text-[12px] font-semibold text-[var(--invert-ink)]"
+        class="rounded-[var(--r-ctrl)] bg-[var(--invert-bg)] px-3 py-1.5 text-[12px] font-semibold text-[var(--invert-ink)] transition-opacity duration-150 hover:opacity-90 active:opacity-80"
       >
         Reconnect
       </button>

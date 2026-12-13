@@ -60,7 +60,7 @@
               aria-label="Delete {cam.name}"
               title="Delete {cam.name}"
               class="mr-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-[var(--r-ctrl)] opacity-0 transition-opacity duration-150 group-hover/row:opacity-100 focus-visible:opacity-100 {active
-                ? 'text-[var(--invert-ink)] hover:bg-black/15'
+                ? 'text-[var(--invert-ink)] hover:bg-current/15'
                 : 'text-[var(--ink-muted)] hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)]'}"
             >
               <Icon name="close" size={11} />
@@ -89,6 +89,7 @@
           {@const active = app.layout === item.id}
           <button
             type="button"
+            aria-pressed={active}
             onclick={() => app.setLayout(item.id)}
             class="rounded-[var(--r-ctrl)] border px-1.5 py-1.5 text-center text-[12px] font-medium transition-colors duration-150 {active
               ? 'border-[var(--invert-bg)] bg-[var(--invert-bg)] text-[var(--invert-ink)]'

@@ -33,7 +33,7 @@
       <button
         type="button"
         onclick={() => (app.addCameraOpen = true)}
-        class="inline-flex items-center gap-2 rounded-[var(--r-ctrl)] bg-[var(--invert-bg)] px-3.5 py-2 text-[13px] font-semibold text-[var(--invert-ink)] transition-opacity duration-150 hover:opacity-90"
+        class="inline-flex items-center gap-2 rounded-[var(--r-ctrl)] bg-[var(--invert-bg)] px-3.5 py-2 text-[13px] font-semibold text-[var(--invert-ink)] transition-opacity duration-150 hover:opacity-90 active:opacity-80"
       >
         <Icon name="plus" size={14} />
         <span>Add Camera</span>
@@ -77,14 +77,14 @@
       <button
         type="button"
         onclick={() => app.dismissSnapshotToast()}
-        class="rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] font-medium hover:bg-[var(--bg-hover)]"
+        class="rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] font-medium transition-colors duration-150 hover:bg-[var(--bg-hover)]"
       >
         Copy
       </button>
       <button
         type="button"
         onclick={() => app.dismissSnapshotToast()}
-        class="rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] font-medium hover:bg-[var(--bg-hover)]"
+        class="rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] font-medium transition-colors duration-150 hover:bg-[var(--bg-hover)]"
       >
         Folder
       </button>
@@ -117,9 +117,10 @@
     >
       <button
         type="button"
+        aria-pressed={app.inspectorOpen}
         onclick={() => app.toggleInspector()}
         class="inline-flex h-[30px] items-center gap-1.5 rounded-[var(--r-ctrl)] px-2.5 text-[12px] font-medium transition-colors duration-150 {app.inspectorOpen
-          ? 'bg-[var(--invert-bg)] text-[var(--invert-ink)]'
+          ? 'bg-[var(--invert-bg)] text-[var(--invert-ink)] hover:opacity-90 active:opacity-80'
           : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'}"
       >
         <Icon name="ptz" size={13} />
@@ -128,6 +129,7 @@
 
       <button
         type="button"
+        aria-pressed={app.talkActive}
         onclick={() => app.toggleTalk()}
         class="inline-flex h-[30px] items-center gap-1.5 rounded-[var(--r-ctrl)] px-2.5 text-[12px] font-medium transition-colors duration-150 {app.talkActive
           ? 'bg-[var(--status-rec)] text-white'
@@ -139,10 +141,11 @@
 
       <button
         type="button"
+        aria-pressed={app.muted}
         onclick={() => app.toggleMute()}
         aria-label={app.muted ? 'Unmute' : 'Mute'}
         class="inline-flex h-[30px] items-center justify-center rounded-[var(--r-ctrl)] px-2 transition-colors duration-150 {app.muted
-          ? 'bg-[var(--invert-bg)] text-[var(--invert-ink)]'
+          ? 'bg-[var(--invert-bg)] text-[var(--invert-ink)] hover:opacity-90 active:opacity-80'
           : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'}"
       >
         <Icon name={app.muted ? 'mute' : 'volume'} size={13} />
@@ -162,6 +165,7 @@
 
       <button
         type="button"
+        aria-pressed={app.recording}
         onclick={() => app.toggleRecord()}
         title="Record Clip (Ctrl+R)"
         class="tabular inline-flex h-[30px] items-center gap-1.5 rounded-[var(--r-ctrl)] px-2.5 text-[12px] font-medium transition-colors duration-150 {app.recording
@@ -177,7 +181,7 @@
       <button
         type="button"
         onclick={() => app.toggleQuality()}
-        class="tabular inline-flex h-[26px] items-center justify-center rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[11px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+        class="tabular inline-flex h-[26px] items-center justify-center rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[11px] font-medium text-[var(--ink-primary)] transition-colors duration-150 hover:bg-[var(--bg-hover)]"
       >
         {app.activeCamera.quality}
       </button>

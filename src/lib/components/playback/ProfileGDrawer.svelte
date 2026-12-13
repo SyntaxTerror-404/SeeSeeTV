@@ -18,7 +18,7 @@
         type="button"
         onclick={() => app.togglePlaybackPlay()}
         aria-label={app.playbackPlaying ? 'Pause' : 'Play'}
-        class="inline-flex h-[28px] items-center justify-center rounded-[var(--r-ctrl)] bg-[var(--invert-bg)] px-2.5 text-[var(--invert-ink)]"
+        class="inline-flex h-[28px] items-center justify-center rounded-[var(--r-ctrl)] bg-[var(--invert-bg)] px-2.5 text-[var(--invert-ink)] transition-opacity duration-150 hover:opacity-90 active:opacity-80"
       >
         <Icon name={app.playbackPlaying ? 'pause' : 'play'} size={12} />
       </button>
@@ -26,7 +26,7 @@
       <button
         type="button"
         onclick={() => app.stepPlayback(-3)}
-        class="inline-flex h-[28px] items-center justify-center rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[12px] font-medium text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+        class="inline-flex h-[28px] items-center justify-center rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[12px] font-medium text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
       >
         −10s
       </button>
@@ -34,7 +34,7 @@
       <button
         type="button"
         onclick={() => app.stepPlayback(3)}
-        class="inline-flex h-[28px] items-center justify-center rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[12px] font-medium text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+        class="inline-flex h-[28px] items-center justify-center rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[12px] font-medium text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
       >
         +10s
       </button>
@@ -42,7 +42,7 @@
       <button
         type="button"
         onclick={() => app.cyclePlaybackSpeed()}
-        class="tabular inline-flex h-[28px] items-center justify-center rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[12px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+        class="tabular inline-flex h-[28px] items-center justify-center rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[12px] font-medium text-[var(--ink-primary)] transition-colors duration-150 hover:bg-[var(--bg-hover)]"
       >
         {app.playbackSpeed}×
       </button>

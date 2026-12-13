@@ -50,7 +50,7 @@
               aria-label="Tilt Up"
               onpointerdown={() => app.nudgePtz(0, 1)}
               onpointerup={() => app.stopPtz()}
-              class="flex h-[34px] w-[34px] items-center justify-center rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] active:bg-[var(--invert-bg)] active:text-[var(--invert-ink)]"
+              class="flex h-[34px] w-[34px] items-center justify-center rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] active:bg-[var(--invert-bg)] active:text-[var(--invert-ink)]"
             >
               <Icon name="up" size={13} />
             </button>
@@ -61,7 +61,7 @@
               aria-label="Pan Left"
               onpointerdown={() => app.nudgePtz(1, 0)}
               onpointerup={() => app.stopPtz()}
-              class="flex h-[34px] w-[34px] items-center justify-center rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] active:bg-[var(--invert-bg)] active:text-[var(--invert-ink)]"
+              class="flex h-[34px] w-[34px] items-center justify-center rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] active:bg-[var(--invert-bg)] active:text-[var(--invert-ink)]"
             >
               <Icon name="left" size={13} />
             </button>
@@ -70,7 +70,7 @@
               type="button"
               aria-label="Stop PTZ"
               onclick={() => app.stopPtz()}
-              class="flex h-[34px] w-[34px] items-center justify-center rounded-full border border-[var(--border-strong)] bg-[var(--bg-shell)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+              class="flex h-[34px] w-[34px] items-center justify-center rounded-full border border-[var(--border-strong)] bg-[var(--bg-shell)] text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] active:bg-[var(--invert-bg)] active:text-[var(--invert-ink)]"
             >
               <Icon name="stop" size={11} />
             </button>
@@ -80,7 +80,7 @@
               aria-label="Pan Right"
               onpointerdown={() => app.nudgePtz(-1, 0)}
               onpointerup={() => app.stopPtz()}
-              class="flex h-[34px] w-[34px] items-center justify-center rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] active:bg-[var(--invert-bg)] active:text-[var(--invert-ink)]"
+              class="flex h-[34px] w-[34px] items-center justify-center rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] active:bg-[var(--invert-bg)] active:text-[var(--invert-ink)]"
             >
               <Icon name="right" size={13} />
             </button>
@@ -91,7 +91,7 @@
               aria-label="Tilt Down"
               onpointerdown={() => app.nudgePtz(0, -1)}
               onpointerup={() => app.stopPtz()}
-              class="flex h-[34px] w-[34px] items-center justify-center rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] active:bg-[var(--invert-bg)] active:text-[var(--invert-ink)]"
+              class="flex h-[34px] w-[34px] items-center justify-center rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] active:bg-[var(--invert-bg)] active:text-[var(--invert-ink)]"
             >
               <Icon name="down" size={13} />
             </button>
@@ -103,7 +103,7 @@
               type="button"
               aria-label="Zoom In"
               onclick={() => app.nudgePtz(0, 0, 1)}
-              class="flex h-[36px] items-center justify-center rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[14px] font-semibold text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+              class="flex h-[36px] items-center justify-center rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[14px] font-semibold text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] active:bg-[var(--invert-bg)] active:text-[var(--invert-ink)]"
             >
               +
             </button>
@@ -111,7 +111,7 @@
               type="button"
               aria-label="Zoom Out"
               onclick={() => app.nudgePtz(0, 0, -1)}
-              class="flex h-[36px] items-center justify-center rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[14px] font-semibold text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+              class="flex h-[36px] items-center justify-center rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[14px] font-semibold text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] active:bg-[var(--invert-bg)] active:text-[var(--invert-ink)]"
             >
               −
             </button>
@@ -141,6 +141,7 @@
             {@const active = activeCamera.activePresetId === preset.id}
             <button
               type="button"
+              aria-pressed={active}
               onclick={() => app.gotoPreset(preset.id)}
               class="flex items-center justify-between rounded-[var(--r-ctrl)] border px-2 py-1.5 text-[12px] font-medium transition-colors duration-150 {active
                 ? 'border-[var(--invert-bg)] bg-[var(--invert-bg)] text-[var(--invert-ink)]'
@@ -160,6 +161,7 @@
 
         <button
           type="button"
+          aria-pressed={app.patrolActive}
           onclick={() => app.togglePatrol()}
           class="flex w-full items-center justify-between rounded-[var(--r-ctrl)] border px-2.5 py-2 text-[12px] font-medium transition-colors duration-150 {app.patrolActive
             ? 'border-[var(--invert-bg)] bg-[var(--invert-bg)] text-[var(--invert-ink)]'
@@ -186,6 +188,7 @@
             {@const active = activeCamera.imaging.ir === ir.id}
             <button
               type="button"
+              aria-pressed={active}
               onclick={() => app.setIrMode(ir.id)}
               class="rounded-[var(--r-ctrl)] border py-1.5 text-[12px] font-medium transition-colors duration-150 {active
                 ? 'border-[var(--invert-bg)] bg-[var(--invert-bg)] text-[var(--invert-ink)]'
@@ -259,7 +262,7 @@
         <button
           type="button"
           onclick={() => app.resetImaging()}
-          class="rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-[12px] font-medium text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+          class="rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-[12px] font-medium text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
         >
           Reset Defaults
         </button>
@@ -267,13 +270,13 @@
         <div class="grid grid-cols-2 gap-1.5 border-t border-[var(--border-subtle)] pt-2">
           <button
             type="button"
-            class="rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1.5 text-[12px] font-medium text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+            class="rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1.5 text-[12px] font-medium text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
           >
             Sync Clock
           </button>
           <button
             type="button"
-            class="rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1.5 text-[12px] font-medium text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+            class="rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1.5 text-[12px] font-medium text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
           >
             Reboot
           </button>

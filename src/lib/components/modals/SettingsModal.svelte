@@ -55,6 +55,7 @@
             {@const active = app.theme === t.id}
             <button
               type="button"
+              aria-pressed={active}
               onclick={() => app.setTheme(t.id)}
               class="rounded-[var(--r-ctrl)] border py-1.5 text-[12px] font-medium transition-colors duration-150 {active
                 ? 'border-[var(--invert-bg)] bg-[var(--invert-bg)] text-[var(--invert-ink)]'
