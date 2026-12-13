@@ -170,3 +170,35 @@ export interface PtzTourStateEvent {
   active: boolean;
   currentPresetId: string | null;
 }
+
+export type IrCutFilterMode = 'auto' | 'day' | 'night';
+
+export interface ImagingSettingsDto {
+  ir: IrCutFilterMode;
+  brightness: number;
+  contrast: number;
+  saturation: number;
+  sharpness: number;
+}
+
+export interface ImagingPatchDto {
+  ir?: IrCutFilterMode;
+  brightness?: number;
+  contrast?: number;
+  saturation?: number;
+  sharpness?: number;
+}
+
+export interface ImagingStateDto {
+  cameraId: string;
+  settings: ImagingSettingsDto;
+  defaults: ImagingSettingsDto;
+}
+
+export interface DeviceInformationDto {
+  manufacturer: string;
+  model: string;
+  firmwareVersion: string;
+  serialNumber: string;
+  hardwareId: string;
+}

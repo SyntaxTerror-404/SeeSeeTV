@@ -76,6 +76,10 @@
     if (isEditableTarget(e.target)) return;
 
     if (e.key === 'Escape') {
+      if (app.rebootConfirming) {
+        app.rebootConfirming = false;
+        return;
+      }
       if (app.addCameraOpen) {
         app.addCameraOpen = false;
         return;

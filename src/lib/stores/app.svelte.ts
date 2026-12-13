@@ -25,11 +25,21 @@ import {
   ptzTourStart,
   ptzTourStop
 } from '../ipc/ptz';
+import {
+  deviceGetInfo,
+  deviceReboot,
+  deviceSyncTime,
+  imagingGet,
+  imagingReset,
+  imagingSet
+} from '../ipc/imaging';
 import { probeHevcSupport } from '../media/hevcProbe';
 import type {
   CameraRecordDto,
   CameraStatusEvent,
+  DeviceInformationDto,
   HevcUnsupportedEvent,
+  ImagingPatchDto,
   PtzPresetDto,
   PtzTourDto,
   PtzTourStateEvent,
@@ -253,6 +263,13 @@ class AppStore {
   ptzError = $state<string | null>(null);
   patrolStateByCamera = $state<Record<string, PtzTourStateEvent>>({});
 
+  deviceInfoByCamera = $state<Record<string, DeviceInformationDto>>({});
+  imagingBusy = $state<boolean>(false);
+  imagingError = $state<string | null>(null);
+  clockSyncFeedback = $state<string | null>(null);
+  rebootFeedback = $state<string | null>(null);
+  rebootConfirming = $state<boolean>(false);
+
   snapshotToastVisible = $state<boolean>(false);
   snapshotFilename = $state<string>('');
 
@@ -269,6 +286,10 @@ class AppStore {
   private ptzKeepaliveTimer: ReturnType<typeof setInterval> | null = null;
   private movingCameraId: string | null = null;
   private mockPatrolTimers = new Map<string, ReturnType<typeof setInterval>>();
+  private imagingDebounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private imagingPendingPatches = new Map<string, ImagingPatchDto>();
+  private clockFeedbackTimer: ReturnType<typeof setTimeout> | null = null;
+  private rebootFeedbackTimer: ReturnType<typeof setTimeout> | null = null;
 
   get activeCamera(): Camera | null {
     return this.cameras.find((c) => c.id === this.activeCameraId) ?? this.cameras[0] ?? null;
@@ -550,9 +571,16 @@ class AppStore {
       this.stopPtz();
     }
     this.activeCameraId = id;
+    this.rebootConfirming = false;
+    this.clockSyncFeedback = null;
+    this.rebootFeedback = null;
+    this.imagingError = null;
     this.syncVisibleStreamProfiles();
     if (this.runningInTauri) {
       void this.loadPtzData(id, false);
+      if (this.inspectorOpen && this.inspectorTab === 'imaging') {
+        void this.loadImagingAndDeviceInfo(id);
+      }
     }
   }
 
@@ -564,6 +592,16 @@ class AppStore {
     this.inspectorOpen = !this.inspectorOpen;
     if (this.inspectorOpen && this.activeCameraId && this.runningInTauri) {
       void this.loadPtzData(this.activeCameraId, false);
+      if (this.inspectorTab === 'imaging') {
+        void this.loadImagingAndDeviceInfo(this.activeCameraId);
+      }
+    }
+  }
+
+  setInspectorTab(tab: 'ptz' | 'imaging') {
+    this.inspectorTab = tab;
+    if (tab === 'imaging' && this.activeCameraId && this.runningInTauri) {
+      void this.loadImagingAndDeviceInfo(this.activeCameraId);
     }
   }
 
@@ -572,6 +610,9 @@ class AppStore {
     this.inspectorOpen = true;
     if (this.activeCameraId && this.runningInTauri) {
       void this.loadPtzData(this.activeCameraId, false);
+      if (tab === 'imaging') {
+        void this.loadImagingAndDeviceInfo(this.activeCameraId);
+      }
     }
   }
 
@@ -1010,28 +1051,143 @@ class AppStore {
     await ptzTourStop(camId).catch(() => {});
   }
 
+  private clearImagingDebounce(cameraId: string) {
+    const timer = this.imagingDebounceTimers.get(cameraId);
+    if (timer) {
+      clearTimeout(timer);
+      this.imagingDebounceTimers.delete(cameraId);
+    }
+    this.imagingPendingPatches.delete(cameraId);
+  }
+
+  async loadImagingAndDeviceInfo(cameraId: string): Promise<void> {
+    if (!this.runningInTauri || !cameraId) return;
+    const cam = this.cameras.find((c) => c.id === cameraId);
+    if (!cam?.xaddr) return;
+    this.imagingError = null;
+    const [imgRes, devRes] = await Promise.allSettled([
+      imagingGet(cameraId),
+      deviceGetInfo(cameraId)
+    ]);
+    const target = this.cameras.find((c) => c.id === cameraId);
+    if (!target) return;
+    if (imgRes.status === 'fulfilled') {
+      target.imaging = { ...imgRes.value.settings };
+    }
+    if (devRes.status === 'fulfilled') {
+      this.deviceInfoByCamera = {
+        ...this.deviceInfoByCamera,
+        [cameraId]: devRes.value
+      };
+    }
+  }
+
   setIrMode(ir: IrMode) {
     const cam = this.activeCamera;
     if (!cam) return;
     cam.imaging.ir = ir;
+    if (!this.runningInTauri || !cam.xaddr) return;
+
+    this.imagingError = null;
+    const camId = cam.id;
+    void imagingSet(camId, { ir }).catch((err) => {
+      this.imagingError = err instanceof Error ? err.message : String(err);
+    });
   }
 
   updateImaging<K extends keyof ImagingSettings>(key: K, value: ImagingSettings[K]) {
     const cam = this.activeCamera;
     if (!cam) return;
     cam.imaging[key] = value;
+    if (!this.runningInTauri || !cam.xaddr) return;
+
+    const camId = cam.id;
+    const existingTimer = this.imagingDebounceTimers.get(camId);
+    if (existingTimer) clearTimeout(existingTimer);
+
+    const prevPatch = this.imagingPendingPatches.get(camId) ?? {};
+    this.imagingPendingPatches.set(camId, { ...prevPatch, [key]: value });
+
+    const timer = setTimeout(() => {
+      this.imagingDebounceTimers.delete(camId);
+      const patch = this.imagingPendingPatches.get(camId);
+      this.imagingPendingPatches.delete(camId);
+      if (!patch) return;
+      this.imagingError = null;
+      void imagingSet(camId, patch).catch((err) => {
+        this.imagingError = err instanceof Error ? err.message : String(err);
+      });
+    }, 180);
+    this.imagingDebounceTimers.set(camId, timer);
   }
 
-  resetImaging() {
+  async resetImaging(): Promise<void> {
     const cam = this.activeCamera;
     if (!cam) return;
-    cam.imaging = {
-      ir: 'auto',
-      brightness: 50,
-      contrast: 50,
-      saturation: 50,
-      sharpness: 50
-    };
+    this.clearImagingDebounce(cam.id);
+
+    if (!this.runningInTauri || !cam.xaddr) {
+      cam.imaging = {
+        ir: 'auto',
+        brightness: 50,
+        contrast: 50,
+        saturation: 50,
+        sharpness: 50
+      };
+      return;
+    }
+
+    this.imagingBusy = true;
+    this.imagingError = null;
+    try {
+      const defaults = await imagingReset(cam.id);
+      cam.imaging = { ...defaults };
+    } catch (err) {
+      this.imagingError = err instanceof Error ? err.message : String(err);
+    } finally {
+      this.imagingBusy = false;
+    }
+  }
+
+  async syncCameraClock(): Promise<void> {
+    const cam = this.activeCamera;
+    if (!cam) return;
+    this.imagingError = null;
+    if (this.runningInTauri) {
+      if (!cam.xaddr) return;
+      try {
+        await deviceSyncTime(cam.id);
+      } catch (err) {
+        this.imagingError = err instanceof Error ? err.message : String(err);
+        return;
+      }
+    }
+    this.clockSyncFeedback = 'Synced';
+    if (this.clockFeedbackTimer) clearTimeout(this.clockFeedbackTimer);
+    this.clockFeedbackTimer = setTimeout(() => {
+      this.clockSyncFeedback = null;
+    }, 2500);
+  }
+
+  async rebootCamera(): Promise<void> {
+    const cam = this.activeCamera;
+    if (!cam) return;
+    this.rebootConfirming = false;
+    this.imagingError = null;
+    if (this.runningInTauri) {
+      if (!cam.xaddr) return;
+      try {
+        await deviceReboot(cam.id);
+      } catch (err) {
+        this.imagingError = err instanceof Error ? err.message : String(err);
+        return;
+      }
+    }
+    this.rebootFeedback = 'Rebooting';
+    if (this.rebootFeedbackTimer) clearTimeout(this.rebootFeedbackTimer);
+    this.rebootFeedbackTimer = setTimeout(() => {
+      this.rebootFeedback = null;
+    }, 4000);
   }
 
   reconnectCamera(id: string) {

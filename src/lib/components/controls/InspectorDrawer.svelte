@@ -113,7 +113,7 @@
         type="button"
         role="tab"
         aria-selected={app.inspectorTab === 'ptz'}
-        onclick={() => (app.inspectorTab = 'ptz')}
+        onclick={() => app.setInspectorTab('ptz')}
         class="rounded-[var(--r-ctrl)] border px-2 py-1.5 text-[12px] font-medium transition-colors duration-150 {app.inspectorTab === 'ptz'
           ? 'border-[var(--invert-bg)] bg-[var(--invert-bg)] text-[var(--invert-ink)]'
           : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'}"
@@ -124,7 +124,7 @@
         type="button"
         role="tab"
         aria-selected={app.inspectorTab === 'imaging'}
-        onclick={() => (app.inspectorTab = 'imaging')}
+        onclick={() => app.setInspectorTab('imaging')}
         class="rounded-[var(--r-ctrl)] border px-2 py-1.5 text-[12px] font-medium transition-colors duration-150 {app.inspectorTab === 'imaging'
           ? 'border-[var(--invert-bg)] bg-[var(--invert-bg)] text-[var(--invert-ink)]'
           : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'}"
@@ -463,6 +463,8 @@
         {/if}
       </div>
     {:else}
+      {@const onvifUnavailable = runningInTauri && !activeCamera.xaddr}
+      {@const devInfo = app.deviceInfoByCamera[activeCamera.id]}
       <div class="flex flex-col gap-3">
         <div class="text-[11px] font-semibold tracking-[0.04em] text-[var(--ink-muted)] uppercase">
           IR Cut Filter
@@ -473,9 +475,10 @@
             {@const active = activeCamera.imaging.ir === ir.id}
             <button
               type="button"
+              disabled={onvifUnavailable}
               aria-pressed={active}
               onclick={() => app.setIrMode(ir.id)}
-              class="rounded-[var(--r-ctrl)] border py-1.5 text-[12px] font-medium transition-colors duration-150 {active
+              class="rounded-[var(--r-ctrl)] border py-1.5 text-[12px] font-medium transition-colors duration-150 disabled:opacity-40 {active
                 ? 'border-[var(--invert-bg)] bg-[var(--invert-bg)] text-[var(--invert-ink)]'
                 : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'}"
             >
@@ -493,9 +496,10 @@
             type="range"
             min="0"
             max="100"
+            disabled={onvifUnavailable}
             value={activeCamera.imaging.brightness}
             oninput={(e) => app.updateImaging('brightness', Number(e.currentTarget.value))}
-            class="noir-range"
+            class="noir-range disabled:opacity-40"
           />
         </label>
 
@@ -508,9 +512,10 @@
             type="range"
             min="0"
             max="100"
+            disabled={onvifUnavailable}
             value={activeCamera.imaging.contrast}
             oninput={(e) => app.updateImaging('contrast', Number(e.currentTarget.value))}
-            class="noir-range"
+            class="noir-range disabled:opacity-40"
           />
         </label>
 
@@ -523,9 +528,10 @@
             type="range"
             min="0"
             max="100"
+            disabled={onvifUnavailable}
             value={activeCamera.imaging.saturation}
             oninput={(e) => app.updateImaging('saturation', Number(e.currentTarget.value))}
-            class="noir-range"
+            class="noir-range disabled:opacity-40"
           />
         </label>
 
@@ -538,34 +544,89 @@
             type="range"
             min="0"
             max="100"
+            disabled={onvifUnavailable}
             value={activeCamera.imaging.sharpness}
             oninput={(e) => app.updateImaging('sharpness', Number(e.currentTarget.value))}
-            class="noir-range"
+            class="noir-range disabled:opacity-40"
           />
         </label>
 
         <button
           type="button"
-          onclick={() => app.resetImaging()}
-          class="rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-[12px] font-medium text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+          disabled={onvifUnavailable || app.imagingBusy}
+          onclick={() => void app.resetImaging()}
+          class="rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-[12px] font-medium text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] disabled:opacity-40"
         >
           Reset Defaults
         </button>
 
-        <div class="grid grid-cols-2 gap-1.5 border-t border-[var(--border-subtle)] pt-2">
-          <button
-            type="button"
-            class="rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1.5 text-[12px] font-medium text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
-          >
-            Sync Clock
-          </button>
-          <button
-            type="button"
-            class="rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1.5 text-[12px] font-medium text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
-          >
-            Reboot
-          </button>
+        <div class="flex flex-col gap-1.5 border-t border-[var(--border-subtle)] pt-2.5">
+          <div class="text-[11px] font-semibold tracking-[0.04em] text-[var(--ink-muted)] uppercase">
+            Device
+          </div>
+          <div class="grid grid-cols-[64px_1fr] gap-x-2 gap-y-1 text-[11px]">
+            <span class="text-[var(--ink-muted)]">Model</span>
+            <span class="tabular min-w-0 truncate text-right text-[var(--ink-primary)]" title={devInfo?.model || '—'}>
+              {devInfo?.model || (runningInTauri ? '—' : 'Mock Cam')}
+            </span>
+            <span class="text-[var(--ink-muted)]">Firmware</span>
+            <span class="tabular min-w-0 truncate text-right text-[var(--ink-primary)]" title={devInfo?.firmwareVersion || '—'}>
+              {devInfo?.firmwareVersion || '—'}
+            </span>
+            <span class="text-[var(--ink-muted)]">Serial</span>
+            <span class="tabular min-w-0 truncate text-right text-[var(--ink-primary)]" title={devInfo?.serialNumber || '—'}>
+              {devInfo?.serialNumber || '—'}
+            </span>
+            <span class="text-[var(--ink-muted)]">IP</span>
+            <span class="tabular min-w-0 truncate text-right text-[var(--ink-primary)]" title={activeCamera.ip}>
+              {activeCamera.ip}
+            </span>
+          </div>
         </div>
+
+        {#if app.rebootConfirming}
+          <div class="grid grid-cols-2 gap-1.5 border-t border-[var(--border-subtle)] pt-2">
+            <button
+              type="button"
+              onclick={() => void app.rebootCamera()}
+              class="rounded-[var(--r-ctrl)] bg-[var(--status-rec)] px-2 py-1.5 text-[12px] font-semibold text-white transition-opacity duration-150 hover:opacity-90"
+            >
+              Confirm
+            </button>
+            <button
+              type="button"
+              onclick={() => (app.rebootConfirming = false)}
+              class="rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1.5 text-[12px] font-medium text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+            >
+              Cancel
+            </button>
+          </div>
+        {:else}
+          <div class="grid grid-cols-2 gap-1.5 border-t border-[var(--border-subtle)] pt-2">
+            <button
+              type="button"
+              disabled={onvifUnavailable}
+              onclick={() => void app.syncCameraClock()}
+              class="rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1.5 text-[12px] font-medium text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] disabled:opacity-40"
+            >
+              {app.clockSyncFeedback ?? 'Sync Clock'}
+            </button>
+            <button
+              type="button"
+              disabled={onvifUnavailable}
+              onclick={() => (app.rebootConfirming = true)}
+              class="rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1.5 text-[12px] font-medium text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] disabled:opacity-40"
+            >
+              {app.rebootFeedback ?? 'Reboot'}
+            </button>
+          </div>
+        {/if}
+
+        {#if app.imagingError}
+          <div class="truncate text-[11px] text-[var(--status-warn)]" title={app.imagingError}>
+            {app.imagingError}
+          </div>
+        {/if}
       </div>
     {/if}
   </aside>
