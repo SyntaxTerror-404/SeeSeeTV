@@ -1,0 +1,225 @@
+use roxmltree::Document;
+
+use crate::error::AppError;
+use crate::models::CameraProfileDto;
+use crate::onvif::auth::xml_escape;
+use crate::onvif::soap::{
+    attr_ignore_ns, child_text, child_text_recursive, find_all, find_descendant, SoapClient,
+};
+
+const SOAP_GET_PROFILES_ACTION: &str = "http://www.onvif.org/ver10/media/wsdl/GetProfiles";
+const SOAP_GET_STREAM_URI_ACTION: &str = "http://www.onvif.org/ver10/media/wsdl/GetStreamUri";
+
+#[derive(Debug, Clone)]
+pub struct ParsedProfiles {
+    pub profiles: Vec<CameraProfileDto>,
+    pub has_ptz: bool,
+    pub has_audio: bool,
+}
+
+fn normalize_codec(raw: &str) -> String {
+    let upper = raw.trim().to_ascii_uppercase();
+    if upper.contains("265") || upper.contains("HEVC") {
+        "H265".into()
+    } else if upper.contains("264") || upper.contains("AVC") {
+        "H264".into()
+    } else if upper.contains("JPEG") || upper.contains("MJPG") {
+        "MJPEG".into()
+    } else if upper.is_empty() {
+        "H264".into()
+    } else {
+        upper
+    }
+}
+
+pub async fn get_profiles(
+    soap: &SoapClient,
+    media_xaddr: &str,
+    security_header: Option<&str>,
+) -> Result<ParsedProfiles, AppError> {
+    let xml = soap
+        .post_soap(
+            media_xaddr,
+            SOAP_GET_PROFILES_ACTION,
+            "<trt:GetProfiles/>",
+            security_header,
+        )
+        .await?;
+    parse_get_profiles(&xml)
+}
+
+pub fn parse_get_profiles(xml: &str) -> Result<ParsedProfiles, AppError> {
+    let doc = Document::parse(xml)
+        .map_err(|e| AppError::Onvif(format!("Invalid GetProfiles XML: {e}")))?;
+
+    let mut profiles = Vec::new();
+    let mut has_ptz = false;
+    let mut has_audio = false;
+
+    for profile in find_all(doc.root_element(), "Profiles") {
+        let Some(token) = attr_ignore_ns(profile, "token") else {
+            continue;
+        };
+        let name = child_text(profile, "Name").unwrap_or(token).to_string();
+
+        if find_descendant(profile, "PTZConfiguration").is_some() {
+            has_ptz = true;
+        }
+        if find_descendant(profile, "AudioEncoderConfiguration").is_some()
+            || find_descendant(profile, "AudioSourceConfiguration").is_some()
+        {
+            has_audio = true;
+        }
+
+        let mut codec = "H264".to_string();
+        let mut width = 0u32;
+        let mut height = 0u32;
+        let mut fps = 0.0f32;
+
+        if let Some(video_cfg) = find_descendant(profile, "VideoEncoderConfiguration") {
+            if let Some(enc) = child_text(video_cfg, "Encoding") {
+                codec = normalize_codec(enc);
+            }
+            if let Some(res) = find_descendant(video_cfg, "Resolution") {
+                width = child_text(res, "Width")
+                    .and_then(|s| s.parse().ok())
+                    .unwrap_or(0);
+                height = child_text(res, "Height")
+                    .and_then(|s| s.parse().ok())
+                    .unwrap_or(0);
+            }
+            if let Some(rate) = find_descendant(video_cfg, "RateControl") {
+                fps = child_text(rate, "FrameRateLimit")
+                    .and_then(|s| s.parse().ok())
+                    .unwrap_or(0.0);
+            }
+        }
+
+        profiles.push(CameraProfileDto {
+            token: token.to_string(),
+            name,
+            codec,
+            width,
+            height,
+            fps,
+            rtsp_uri: String::new(),
+        });
+    }
+
+    Ok(ParsedProfiles {
+        profiles,
+        has_ptz,
+        has_audio,
+    })
+}
+
+pub async fn get_stream_uri(
+    soap: &SoapClient,
+    media_xaddr: &str,
+    security_header: Option<&str>,
+    profile_token: &str,
+) -> Result<String, AppError> {
+    let escaped = xml_escape(profile_token);
+    let body = format!(
+        r#"<trt:GetStreamUri><trt:StreamSetup><tt:Stream>RTP-Unicast</tt:Stream><tt:Transport><tt:Protocol>RTSP</tt:Protocol></tt:Transport></trt:StreamSetup><trt:ProfileToken>{escaped}</trt:ProfileToken></trt:GetStreamUri>"#
+    );
+    let xml = soap
+        .post_soap(media_xaddr, SOAP_GET_STREAM_URI_ACTION, &body, security_header)
+        .await?;
+    parse_stream_uri(&xml)
+}
+
+pub fn parse_stream_uri(xml: &str) -> Result<String, AppError> {
+    let doc = Document::parse(xml)
+        .map_err(|e| AppError::Onvif(format!("Invalid GetStreamUri XML: {e}")))?;
+    child_text_recursive(doc.root_element(), "Uri")
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
+        .ok_or_else(|| AppError::Onvif("Missing RTSP Uri in GetStreamUri response".into()))
+}
+
+pub fn select_preferred_profiles(
+    profiles: &[CameraProfileDto],
+) -> (Option<String>, Option<String>) {
+    if profiles.is_empty() {
+        return (None, None);
+    }
+
+    let mut ranked: Vec<&CameraProfileDto> = profiles.iter().collect();
+    ranked.sort_by(|a, b| {
+        let area_a = u64::from(a.width) * u64::from(a.height);
+        let area_b = u64::from(b.width) * u64::from(b.height);
+        area_b
+            .cmp(&area_a)
+            .then_with(|| (b.codec == "H264").cmp(&(a.codec == "H264")))
+    });
+
+    let preferred = ranked.first().map(|p| p.token.clone());
+
+    let substream = ranked
+        .iter()
+        .rev()
+        .find(|p| Some(&p.token) != preferred.as_ref() && p.codec == "H264")
+        .or_else(|| {
+            ranked
+                .iter()
+                .rev()
+                .find(|p| Some(&p.token) != preferred.as_ref())
+        })
+        .map(|p| p.token.clone());
+
+    (preferred, substream)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{parse_get_profiles, parse_stream_uri, select_preferred_profiles};
+
+    #[test]
+    fn parses_profiles_and_selects_main_and_h264_substream() {
+        let xml = r#"<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope">
+          <s:Body><trt:GetProfilesResponse xmlns:trt="http://www.onvif.org/ver10/media/wsdl" xmlns:tt="http://www.onvif.org/ver10/schema">
+            <trt:Profiles token="profile_1" fixed="true">
+              <tt:Name>mainStream</tt:Name>
+              <tt:VideoEncoderConfiguration>
+                <tt:Encoding>H265</tt:Encoding>
+                <tt:Resolution><tt:Width>2560</tt:Width><tt:Height>1440</tt:Height></tt:Resolution>
+                <tt:RateControl><tt:FrameRateLimit>25</tt:FrameRateLimit></tt:RateControl>
+              </tt:VideoEncoderConfiguration>
+              <tt:AudioEncoderConfiguration/>
+              <tt:PTZConfiguration/>
+            </trt:Profiles>
+            <trt:Profiles token="profile_2" fixed="true">
+              <tt:Name>subStream</tt:Name>
+              <tt:VideoEncoderConfiguration>
+                <tt:Encoding>H264</tt:Encoding>
+                <tt:Resolution><tt:Width>640</tt:Width><tt:Height>360</tt:Height></tt:Resolution>
+                <tt:RateControl><tt:FrameRateLimit>15</tt:FrameRateLimit></tt:RateControl>
+              </tt:VideoEncoderConfiguration>
+            </trt:Profiles>
+          </trt:GetProfilesResponse></s:Body>
+        </s:Envelope>"#;
+
+        let parsed = parse_get_profiles(xml).unwrap();
+        assert!(parsed.has_ptz);
+        assert!(parsed.has_audio);
+        assert_eq!(parsed.profiles.len(), 2);
+        assert_eq!(parsed.profiles[0].codec, "H265");
+        assert_eq!(parsed.profiles[1].codec, "H264");
+
+        let (pref, sub) = select_preferred_profiles(&parsed.profiles);
+        assert_eq!(pref.as_deref(), Some("profile_1"));
+        assert_eq!(sub.as_deref(), Some("profile_2"));
+    }
+
+    #[test]
+    fn parses_get_stream_uri() {
+        let xml = r#"<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope">
+          <s:Body><trt:GetStreamUriResponse xmlns:trt="http://www.onvif.org/ver10/media/wsdl" xmlns:tt="http://www.onvif.org/ver10/schema">
+            <trt:MediaUri><tt:Uri>rtsp://192.168.1.42:554/Streaming/Channels/101</tt:Uri></trt:MediaUri>
+          </trt:GetStreamUriResponse></s:Body>
+        </s:Envelope>"#;
+        let uri = parse_stream_uri(xml).unwrap();
+        assert_eq!(uri, "rtsp://192.168.1.42:554/Streaming/Channels/101");
+    }
+}

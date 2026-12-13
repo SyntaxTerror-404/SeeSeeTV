@@ -24,32 +24,48 @@
       <div class="flex flex-col gap-0.5">
         {#each app.cameras as cam (cam.id)}
           {@const active = cam.id === app.activeCameraId}
-          <button
-            type="button"
-            onclick={() => app.selectCamera(cam.id)}
-            class="flex w-full items-center justify-between gap-2 rounded-[var(--r-ctrl)] px-2 py-1.5 text-left text-[13px] font-medium transition-colors duration-150 {active
+          <div
+            class="group/row flex w-full items-center gap-1 rounded-[var(--r-ctrl)] transition-colors duration-150 {active
               ? 'bg-[var(--invert-bg)] text-[var(--invert-ink)]'
               : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'}"
           >
-            <span class="flex min-w-0 items-center gap-2">
-              <span
-                class="h-[7px] w-[7px] shrink-0 rounded-full"
-                style:background={cam.status === 'live'
-                  ? 'var(--status-live)'
-                  : cam.status === 'reconnecting'
-                    ? 'var(--status-warn)'
-                    : 'var(--status-offline)'}
-              ></span>
-              <span class="truncate">{cam.name}</span>
-            </span>
-            <span
-              class="tabular shrink-0 text-[11px] {active
-                ? 'text-[var(--invert-ink)] opacity-80'
-                : 'text-[var(--ink-muted)]'}"
+            <button
+              type="button"
+              onclick={() => app.selectCamera(cam.id)}
+              class="flex min-w-0 flex-1 items-center justify-between gap-2 px-2 py-1.5 text-left text-[13px] font-medium"
             >
-              {cam.status === 'offline' ? 'OFF' : cam.quality}
-            </span>
-          </button>
+              <span class="flex min-w-0 items-center gap-2">
+                <span
+                  class="h-[7px] w-[7px] shrink-0 rounded-full"
+                  style:background={cam.status === 'live'
+                    ? 'var(--status-live)'
+                    : cam.status === 'connecting' || cam.status === 'reconnecting'
+                      ? 'var(--status-warn)'
+                      : 'var(--status-offline)'}
+                ></span>
+                <span class="truncate">{cam.name}</span>
+              </span>
+              <span
+                class="tabular shrink-0 text-[11px] {active
+                  ? 'text-[var(--invert-ink)] opacity-80'
+                  : 'text-[var(--ink-muted)]'}"
+              >
+                {cam.status === 'offline' || cam.status === 'auth_error' ? 'OFF' : cam.quality}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onclick={() => void app.deleteCamera(cam.id)}
+              aria-label="Delete {cam.name}"
+              title="Delete {cam.name}"
+              class="mr-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-[var(--r-ctrl)] opacity-0 transition-opacity duration-150 group-hover/row:opacity-100 focus-visible:opacity-100 {active
+                ? 'text-[var(--invert-ink)] hover:bg-black/15'
+                : 'text-[var(--ink-muted)] hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)]'}"
+            >
+              <Icon name="close" size={11} />
+            </button>
+          </div>
         {/each}
       </div>
 
