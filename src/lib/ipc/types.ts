@@ -20,6 +20,7 @@ export interface CameraCapabilitiesDto {
   ptzXaddr: string | null;
   imagingXaddr: string | null;
   replayXaddr: string | null;
+  videoSourceToken?: string | null;
 }
 
 export interface CameraProfileDto {
@@ -123,4 +124,49 @@ export interface HevcUnsupportedEvent {
 export interface AppSettingDto {
   key: string;
   value: string;
+}
+
+export interface PtzPresetDto {
+  id: string;
+  cameraId: string;
+  onvifToken: string;
+  name: string;
+  hotkey: number | null;
+  sortOrder: number;
+}
+
+export interface SavePtzPresetInput {
+  id?: string;
+  cameraId: string;
+  onvifToken?: string;
+  name: string;
+  hotkey?: number | null;
+  sortOrder?: number;
+}
+
+export interface PtzTourStepDto {
+  presetId: string;
+  dwellSecs: number;
+  speed: number;
+}
+
+export interface PtzTourDto {
+  id: string;
+  cameraId: string;
+  name: string;
+  steps: PtzTourStepDto[];
+}
+
+export interface SavePtzTourInput {
+  id?: string;
+  cameraId: string;
+  name: string;
+  steps: PtzTourStepDto[];
+}
+
+export interface PtzTourStateEvent {
+  cameraId: string;
+  tourId: string | null;
+  active: boolean;
+  currentPresetId: string | null;
 }

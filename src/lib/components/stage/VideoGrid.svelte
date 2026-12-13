@@ -9,7 +9,7 @@
   function updateClock() {
     const d = new Date();
     const p = (n: number) => String(n).padStart(2, '0');
-    nowText = `2026-12-13 ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+    nowText = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
   }
 
   function formatDuration(sec: number): string {
@@ -40,17 +40,27 @@
       </button>
     </div>
   {:else if app.layout === 'focus' && app.activeCamera}
-    <div class="grid h-full w-full grid-cols-[1fr_220px] gap-0.5 bg-black">
-      <VideoTile camera={app.activeCamera} {nowText} />
-      <div class="grid grid-rows-3 gap-0.5 bg-black">
-        {#each stripCameras as cam (cam.id)}
-          <VideoTile camera={cam} compact={true} {nowText} />
-        {/each}
+    <div
+      class="grid h-full min-h-0 w-full min-w-0 gap-0.5 bg-black {stripCameras.length > 0
+        ? 'grid-cols-[1fr_220px]'
+        : 'grid-cols-1'}"
+    >
+      <div class="min-h-0 min-w-0">
+        <VideoTile camera={app.activeCamera} {nowText} />
       </div>
+      {#if stripCameras.length > 0}
+        <div class="grid min-h-0 min-w-0 grid-rows-3 gap-0.5 bg-black">
+          {#each stripCameras as cam (cam.id)}
+            <div class="min-h-0 min-w-0">
+              <VideoTile camera={cam} compact={true} {nowText} />
+            </div>
+          {/each}
+        </div>
+      {/if}
     </div>
   {:else}
     <div
-      class="grid h-full w-full gap-0.5 bg-black {app.layout === '1x2'
+      class="grid h-full min-h-0 w-full min-w-0 gap-0.5 bg-black {app.layout === '1x2'
         ? 'grid-cols-2 grid-rows-1'
         : app.layout === '2x2'
           ? 'grid-cols-2 grid-rows-2'
@@ -59,11 +69,13 @@
             : 'grid-cols-1 grid-rows-1'}"
     >
       {#each app.visibleCameras as cam (cam.id)}
-        <VideoTile
-          camera={cam}
-          selected={app.layout !== '1x1' && cam.id === app.activeCameraId}
-          {nowText}
-        />
+        <div class="min-h-0 min-w-0">
+          <VideoTile
+            camera={cam}
+            selected={app.layout !== '1x1' && cam.id === app.activeCameraId}
+            {nowText}
+          />
+        </div>
       {/each}
     </div>
   {/if}

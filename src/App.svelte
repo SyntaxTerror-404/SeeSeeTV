@@ -9,19 +9,71 @@
   import SettingsModal from './lib/components/modals/SettingsModal.svelte';
   import { app } from './lib/stores/app.svelte';
 
+  const heldPtzKeys = new Set<string>();
+
+  function isEditableTarget(target: EventTarget | null): boolean {
+    const el = target as HTMLElement | null;
+    if (!el) return false;
+    const tag = el.tagName;
+    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
+  }
+
+  function ptzKeyId(e: KeyboardEvent): string | null {
+    const k = e.key.toLowerCase();
+    if (k === 'w' || k === 'arrowup') return 'up';
+    if (k === 's' || k === 'arrowdown') return 'down';
+    if (k === 'a' || k === 'arrowleft') return 'left';
+    if (k === 'd' || k === 'arrowright') return 'right';
+    if (e.key === '+' || e.key === '=') return 'zoom_in';
+    if (e.key === '-' || e.key === '_') return 'zoom_out';
+    return null;
+  }
+
+  function syncPtzFromHeldKeys() {
+    if (heldPtzKeys.size === 0) {
+      app.stopPtz();
+      return;
+    }
+    let pan = 0;
+    let tilt = 0;
+    let zoom = 0;
+    if (heldPtzKeys.has('left')) pan -= 1;
+    if (heldPtzKeys.has('right')) pan += 1;
+    if (heldPtzKeys.has('up')) tilt += 1;
+    if (heldPtzKeys.has('down')) tilt -= 1;
+    if (heldPtzKeys.has('zoom_in')) zoom += 1;
+    if (heldPtzKeys.has('zoom_out')) zoom -= 1;
+    app.startPtzMove(pan, tilt, zoom);
+  }
+
+  function releaseAllActiveControls() {
+    if (heldPtzKeys.size > 0) {
+      heldPtzKeys.clear();
+    }
+    app.stopPtz();
+    app.setTalk(false);
+  }
+
   onMount(() => {
     let cleanup: (() => void) | undefined;
     void app.init().then((fn) => {
       cleanup = fn;
     });
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        releaseAllActiveControls();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      releaseAllActiveControls();
       cleanup?.();
     };
   });
 
   function handleKeydown(e: KeyboardEvent) {
-    const tag = (e.target as HTMLElement | null)?.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+    if (isEditableTarget(e.target)) return;
 
     if (e.key === 'Escape') {
       if (app.addCameraOpen) {
@@ -52,6 +104,8 @@
       return;
     }
 
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+
     if (e.key === '[') app.toggleSidebar();
     if (e.key === ']') app.toggleInspector();
 
@@ -62,31 +116,33 @@
     }
 
     if (e.key >= '1' && e.key <= '9') {
-      app.gotoPreset(Number(e.key));
+      void app.gotoPreset(Number(e.key));
       return;
     }
 
-    const k = e.key.toLowerCase();
-    if (k === 'w' || e.key === 'ArrowUp') app.nudgePtz(0, 1);
-    if (k === 's' || e.key === 'ArrowDown') app.nudgePtz(0, -1);
-    if (k === 'a' || e.key === 'ArrowLeft') app.nudgePtz(1, 0);
-    if (k === 'd' || e.key === 'ArrowRight') app.nudgePtz(-1, 0);
-    if (e.key === '+' || e.key === '=') app.nudgePtz(0, 0, 1);
-    if (e.key === '-' || e.key === '_') app.nudgePtz(0, 0, -1);
+    const ptzKey = ptzKeyId(e);
+    if (ptzKey) {
+      e.preventDefault();
+      if (!heldPtzKeys.has(ptzKey)) {
+        heldPtzKeys.add(ptzKey);
+        syncPtzFromHeldKeys();
+      }
+    }
   }
 
   function handleKeyup(e: KeyboardEvent) {
     if (e.key === ' ') {
       app.setTalk(false);
     }
-    const k = e.key.toLowerCase();
-    if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
-      app.stopPtz();
+    const ptzKey = ptzKeyId(e);
+    if (ptzKey && heldPtzKeys.has(ptzKey)) {
+      heldPtzKeys.delete(ptzKey);
+      syncPtzFromHeldKeys();
     }
   }
 </script>
 
-<svelte:window onkeydown={handleKeydown} onkeyup={handleKeyup} />
+<svelte:window onkeydown={handleKeydown} onkeyup={handleKeyup} onblur={releaseAllActiveControls} />
 
 <div class="flex h-screen w-screen flex-col overflow-hidden bg-[var(--bg-stage)] text-[var(--ink-primary)]">
   {#if !app.fullscreen}

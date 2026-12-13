@@ -13,6 +13,10 @@ export function deleteCamera(id: string): Promise<void> {
   return invokeCommand<void>('delete_camera', { id });
 }
 
+export function reorderCameras(orderedIds: string[]): Promise<void> {
+  return invokeCommand<void>('reorder_cameras', { orderedIds });
+}
+
 export function getSettings(): Promise<AppSettingDto[]> {
   return invokeCommand<AppSettingDto[]>('get_settings');
 }

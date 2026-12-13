@@ -28,15 +28,35 @@ interface SharedPeerEntry {
   stream: MediaStream | null;
   consumers: Set<HTMLVideoElement>;
   closed: boolean;
+  teardownScheduled: boolean;
 }
 
 const activePeers = new Map<string, SharedPeerEntry>();
+const cameraOpQueue = new Map<string, Promise<void>>();
+
+function enqueueCameraOp(cameraId: string, op: () => Promise<void>): Promise<void> {
+  const prev = cameraOpQueue.get(cameraId) ?? Promise.resolve();
+  const next = prev.catch(() => {}).then(op);
+  cameraOpQueue.set(cameraId, next);
+  return next;
+}
 
 function attachStream(videoEl: HTMLVideoElement, stream: MediaStream) {
   if (videoEl.srcObject !== stream) {
     videoEl.srcObject = stream;
     void videoEl.play().catch(() => {});
   }
+}
+
+function closePeerEntry(cameraId: string, entry: SharedPeerEntry) {
+  if (entry.closed) return;
+  entry.closed = true;
+  entry.pc.ontrack = null;
+  entry.pc.close();
+  if (activePeers.get(cameraId) === entry) {
+    activePeers.delete(cameraId);
+  }
+  void enqueueCameraOp(cameraId, () => streamStop(cameraId).catch(() => {}));
 }
 
 async function connectSharedPeer(
@@ -69,15 +89,17 @@ async function connectSharedPeer(
       throw new Error('Failed to generate WebRTC SDP offer');
     }
 
-    const answer = await streamStart(cameraId, profileToken, localSdp);
-    if (entry.closed) {
-      void streamStop(cameraId).catch(() => {});
-      return;
-    }
-
-    await entry.pc.setRemoteDescription({
-      type: 'answer',
-      sdp: answer.sdpAnswer
+    await enqueueCameraOp(cameraId, async () => {
+      if (entry.closed) return;
+      const answer = await streamStart(cameraId, profileToken, localSdp);
+      if (entry.closed) {
+        await streamStop(cameraId).catch(() => {});
+        return;
+      }
+      await entry.pc.setRemoteDescription({
+        type: 'answer',
+        sdp: answer.sdpAnswer
+      });
     });
   } catch (err) {
     if (!entry.closed) {
@@ -96,25 +118,23 @@ export function acquireWebRtcStream(
   if (forceRestart) {
     const prev = activePeers.get(cameraId);
     if (prev) {
-      prev.closed = true;
-      prev.pc.ontrack = null;
-      prev.pc.close();
-      activePeers.delete(cameraId);
-      void streamStop(cameraId).catch(() => {});
+      closePeerEntry(cameraId, prev);
     }
   }
 
   let entry = activePeers.get(cameraId);
-  if (!entry) {
+  if (!entry || entry.closed) {
     entry = {
       pc: new RTCPeerConnection({ iceServers: [] }),
       stream: null,
       consumers: new Set([videoEl]),
-      closed: false
+      closed: false,
+      teardownScheduled: false
     };
     activePeers.set(cameraId, entry);
     void connectSharedPeer(cameraId, entry, profileToken, onError);
   } else {
+    entry.teardownScheduled = false;
     entry.consumers.add(videoEl);
     if (entry.stream) {
       attachStream(videoEl, entry.stream);
@@ -128,15 +148,18 @@ export function acquireWebRtcStream(
     videoEl.srcObject = null;
 
     const current = activePeers.get(cameraId);
-    if (!current || current !== entry) return;
+    if (!current || current !== entry || current.closed) return;
 
     current.consumers.delete(videoEl);
-    if (current.consumers.size === 0) {
-      current.closed = true;
-      current.pc.ontrack = null;
-      current.pc.close();
-      activePeers.delete(cameraId);
-      void streamStop(cameraId).catch(() => {});
+    if (current.consumers.size === 0 && !current.teardownScheduled) {
+      current.teardownScheduled = true;
+      queueMicrotask(() => {
+        if (!current.closed && current.consumers.size === 0 && activePeers.get(cameraId) === current) {
+          closePeerEntry(cameraId, current);
+        } else {
+          current.teardownScheduled = false;
+        }
+      });
     }
   };
 }

@@ -1,17 +1,110 @@
 <script lang="ts">
+  import { isTauri } from '../../ipc/client';
+  import type { PtzTourStepDto } from '../../ipc/types';
   import { app } from '../../stores/app.svelte';
   import type { IrMode } from '../../types';
   import Icon from '../icons/Icon.svelte';
+
+  const runningInTauri = isTauri();
 
   const IR_MODES: { id: IrMode; label: string }[] = [
     { id: 'auto', label: 'Auto' },
     { id: 'day', label: 'Day' },
     { id: 'night', label: 'Night' }
   ];
+
+  // Pointer PTZ hold tracking (NO setPointerCapture so pointerleave stops immediately)
+  let pointerMoving = $state<boolean>(false);
+
+  function handlePtzPointerDown(e: PointerEvent, pan: number, tilt: number, zoom = 0) {
+    if (e.button !== 0) return;
+    pointerMoving = true;
+    app.startPtzMove(pan, tilt, zoom);
+  }
+
+  function handlePtzPointerStop() {
+    if (!pointerMoving) return;
+    pointerMoving = false;
+    app.stopPtz();
+  }
+
+  // Inline Preset Save state
+  let presetFormOpen = $state<boolean>(false);
+  let newPresetName = $state<string>('');
+  let newPresetHotkey = $state<string>('');
+
+  function openPresetForm() {
+    const cam = app.activeCamera;
+    if (!cam) return;
+    const used = new Set(cam.presets.map((p) => p.hotkey).filter((h): h is number => h !== null));
+    const free = [1, 2, 3, 4, 5, 6, 7, 8, 9].find((n) => !used.has(n));
+    newPresetName = `Preset ${cam.presets.length + 1}`;
+    newPresetHotkey = free ? String(free) : '';
+    presetFormOpen = true;
+  }
+
+  async function submitPresetForm(e: SubmitEvent) {
+    e.preventDefault();
+    const trimmed = newPresetName.trim();
+    if (!trimmed) return;
+    const hotkey = newPresetHotkey ? Number(newPresetHotkey) : null;
+    try {
+      await app.savePreset(trimmed, hotkey);
+      presetFormOpen = false;
+    } catch {
+      // Error surfaced on app.ptzError
+    }
+  }
+
+  // Inline Patrol Tour Builder state
+  let tourBuilderOpen = $state<boolean>(false);
+  let draftSteps = $state<PtzTourStepDto[]>([]);
+  let draftPresetId = $state<string>('');
+  let draftDwellSecs = $state<number>(8);
+
+  function toggleTourBuilder() {
+    if (tourBuilderOpen) {
+      tourBuilderOpen = false;
+      return;
+    }
+    const cam = app.activeCamera;
+    if (!cam) return;
+    const existing = cam.tours?.[0];
+    draftSteps = existing?.steps?.length
+      ? existing.steps.map((s) => ({ ...s }))
+      : cam.presets.map((p) => ({ presetId: p.id, dwellSecs: 8, speed: 0.6 }));
+    draftPresetId = cam.presets[0]?.id ?? '';
+    draftDwellSecs = 8;
+    tourBuilderOpen = true;
+  }
+
+  function addDraftStep() {
+    if (!draftPresetId) return;
+    const dwell = Math.max(3, Math.min(300, Math.round(draftDwellSecs) || 8));
+    draftSteps = [...draftSteps, { presetId: draftPresetId, dwellSecs: dwell, speed: 0.6 }];
+  }
+
+  function removeDraftStep(index: number) {
+    draftSteps = draftSteps.filter((_, i) => i !== index);
+  }
+
+  async function saveDraftTour() {
+    if (draftSteps.length === 0) return;
+    const existing = app.activeCamera?.tours?.[0];
+    await app.saveTour(existing?.name ?? 'Patrol', draftSteps, existing?.id);
+    tourBuilderOpen = false;
+  }
+
+  function presetNameById(presetId: string): string {
+    return app.activeCamera?.presets.find((p) => p.id === presetId)?.name ?? presetId;
+  }
 </script>
+
+<svelte:window onpointerup={handlePtzPointerStop} onpointercancel={handlePtzPointerStop} />
 
 {#if app.inspectorOpen && app.activeCamera}
   {@const activeCamera = app.activeCamera}
+  {@const ptzDisabled = runningInTauri && !activeCamera.hasPtz}
   <aside
     class="flex w-[248px] shrink-0 flex-col gap-3 overflow-y-auto border-l border-[var(--border-subtle)] bg-[var(--bg-shell)] p-2.5"
   >
@@ -47,10 +140,13 @@
             <span></span>
             <button
               type="button"
+              disabled={ptzDisabled}
               aria-label="Tilt Up"
-              onpointerdown={() => app.nudgePtz(0, 1)}
-              onpointerup={() => app.stopPtz()}
-              class="flex h-[34px] w-[34px] items-center justify-center rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] active:bg-[var(--invert-bg)] active:text-[var(--invert-ink)]"
+              onpointerdown={(e) => handlePtzPointerDown(e, 0, 1)}
+              onpointerup={handlePtzPointerStop}
+              onpointerleave={handlePtzPointerStop}
+              onpointercancel={handlePtzPointerStop}
+              class="flex h-[34px] w-[34px] items-center justify-center rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] active:bg-[var(--invert-bg)] active:text-[var(--invert-ink)] disabled:opacity-40"
             >
               <Icon name="up" size={13} />
             </button>
@@ -58,29 +154,36 @@
 
             <button
               type="button"
+              disabled={ptzDisabled}
               aria-label="Pan Left"
-              onpointerdown={() => app.nudgePtz(1, 0)}
-              onpointerup={() => app.stopPtz()}
-              class="flex h-[34px] w-[34px] items-center justify-center rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] active:bg-[var(--invert-bg)] active:text-[var(--invert-ink)]"
+              onpointerdown={(e) => handlePtzPointerDown(e, -1, 0)}
+              onpointerup={handlePtzPointerStop}
+              onpointerleave={handlePtzPointerStop}
+              onpointercancel={handlePtzPointerStop}
+              class="flex h-[34px] w-[34px] items-center justify-center rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] active:bg-[var(--invert-bg)] active:text-[var(--invert-ink)] disabled:opacity-40"
             >
               <Icon name="left" size={13} />
             </button>
 
             <button
               type="button"
+              disabled={ptzDisabled}
               aria-label="Stop PTZ"
               onclick={() => app.stopPtz()}
-              class="flex h-[34px] w-[34px] items-center justify-center rounded-full border border-[var(--border-strong)] bg-[var(--bg-shell)] text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] active:bg-[var(--invert-bg)] active:text-[var(--invert-ink)]"
+              class="flex h-[34px] w-[34px] items-center justify-center rounded-full border border-[var(--border-strong)] bg-[var(--bg-shell)] text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] active:bg-[var(--invert-bg)] active:text-[var(--invert-ink)] disabled:opacity-40"
             >
               <Icon name="stop" size={11} />
             </button>
 
             <button
               type="button"
+              disabled={ptzDisabled}
               aria-label="Pan Right"
-              onpointerdown={() => app.nudgePtz(-1, 0)}
-              onpointerup={() => app.stopPtz()}
-              class="flex h-[34px] w-[34px] items-center justify-center rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] active:bg-[var(--invert-bg)] active:text-[var(--invert-ink)]"
+              onpointerdown={(e) => handlePtzPointerDown(e, 1, 0)}
+              onpointerup={handlePtzPointerStop}
+              onpointerleave={handlePtzPointerStop}
+              onpointercancel={handlePtzPointerStop}
+              class="flex h-[34px] w-[34px] items-center justify-center rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] active:bg-[var(--invert-bg)] active:text-[var(--invert-ink)] disabled:opacity-40"
             >
               <Icon name="right" size={13} />
             </button>
@@ -88,10 +191,13 @@
             <span></span>
             <button
               type="button"
+              disabled={ptzDisabled}
               aria-label="Tilt Down"
-              onpointerdown={() => app.nudgePtz(0, -1)}
-              onpointerup={() => app.stopPtz()}
-              class="flex h-[34px] w-[34px] items-center justify-center rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] active:bg-[var(--invert-bg)] active:text-[var(--invert-ink)]"
+              onpointerdown={(e) => handlePtzPointerDown(e, 0, -1)}
+              onpointerup={handlePtzPointerStop}
+              onpointerleave={handlePtzPointerStop}
+              onpointercancel={handlePtzPointerStop}
+              class="flex h-[34px] w-[34px] items-center justify-center rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] active:bg-[var(--invert-bg)] active:text-[var(--invert-ink)] disabled:opacity-40"
             >
               <Icon name="down" size={13} />
             </button>
@@ -101,17 +207,25 @@
           <div class="flex flex-1 flex-col gap-1.5">
             <button
               type="button"
+              disabled={ptzDisabled}
               aria-label="Zoom In"
-              onclick={() => app.nudgePtz(0, 0, 1)}
-              class="flex h-[36px] items-center justify-center rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[14px] font-semibold text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] active:bg-[var(--invert-bg)] active:text-[var(--invert-ink)]"
+              onpointerdown={(e) => handlePtzPointerDown(e, 0, 0, 1)}
+              onpointerup={handlePtzPointerStop}
+              onpointerleave={handlePtzPointerStop}
+              onpointercancel={handlePtzPointerStop}
+              class="flex h-[36px] items-center justify-center rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[14px] font-semibold text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] active:bg-[var(--invert-bg)] active:text-[var(--invert-ink)] disabled:opacity-40"
             >
               +
             </button>
             <button
               type="button"
+              disabled={ptzDisabled}
               aria-label="Zoom Out"
-              onclick={() => app.nudgePtz(0, 0, -1)}
-              class="flex h-[36px] items-center justify-center rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[14px] font-semibold text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] active:bg-[var(--invert-bg)] active:text-[var(--invert-ink)]"
+              onpointerdown={(e) => handlePtzPointerDown(e, 0, 0, -1)}
+              onpointerup={handlePtzPointerStop}
+              onpointerleave={handlePtzPointerStop}
+              onpointercancel={handlePtzPointerStop}
+              class="flex h-[36px] items-center justify-center rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[14px] font-semibold text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] active:bg-[var(--invert-bg)] active:text-[var(--invert-ink)] disabled:opacity-40"
             >
               −
             </button>
@@ -132,50 +246,221 @@
           />
         </label>
 
-        <div class="text-[11px] font-semibold tracking-[0.04em] text-[var(--ink-muted)] uppercase">
-          Presets
+        <div class="flex items-center justify-between">
+          <span class="text-[11px] font-semibold tracking-[0.04em] text-[var(--ink-muted)] uppercase">
+            Presets
+          </span>
+          <div class="flex items-center gap-1">
+            {#if runningInTauri}
+              <button
+                type="button"
+                disabled={ptzDisabled || app.ptzBusy}
+                onclick={() => void app.syncPresets()}
+                aria-label="Sync Presets"
+                title="Sync Presets"
+                class="flex h-5 w-5 items-center justify-center rounded-[var(--r-ctrl)] text-[var(--ink-muted)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] disabled:opacity-40"
+              >
+                <Icon name="refresh" size={11} />
+              </button>
+            {/if}
+            <button
+              type="button"
+              disabled={ptzDisabled}
+              onclick={openPresetForm}
+              aria-label="Add Preset"
+              title="Add Preset"
+              class="flex h-5 w-5 items-center justify-center rounded-[var(--r-ctrl)] text-[var(--ink-muted)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] disabled:opacity-40"
+            >
+              <Icon name="plus" size={12} />
+            </button>
+          </div>
         </div>
+
+        {#if presetFormOpen}
+          <form
+            onsubmit={(e) => void submitPresetForm(e)}
+            class="flex flex-col gap-1.5 rounded-[var(--r-panel)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2"
+          >
+            <input
+              type="text"
+              bind:value={newPresetName}
+              placeholder="Preset name"
+              aria-label="Preset name"
+              class="w-full rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-shell)] px-2 py-1 text-[12px] text-[var(--ink-primary)] outline-none focus:border-[var(--ink-primary)]"
+            />
+            <div class="flex items-center gap-1.5">
+              <select
+                bind:value={newPresetHotkey}
+                aria-label="Preset hotkey"
+                class="tabular rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-shell)] px-1.5 py-1 text-[11px] text-[var(--ink-primary)]"
+              >
+                <option value="">—</option>
+                {#each [1, 2, 3, 4, 5, 6, 7, 8, 9] as num (num)}
+                  <option value={String(num)}>{num}</option>
+                {/each}
+              </select>
+              <button
+                type="submit"
+                disabled={app.ptzBusy}
+                class="flex-1 rounded-[var(--r-ctrl)] bg-[var(--invert-bg)] px-2 py-1 text-[11px] font-semibold text-[var(--invert-ink)] hover:opacity-90 disabled:opacity-40"
+              >
+                Save
+              </button>
+              <button
+                type="button"
+                onclick={() => (presetFormOpen = false)}
+                class="rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] px-2 py-1 text-[11px] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)]"
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        {/if}
 
         <div class="grid grid-cols-2 gap-1.5">
           {#each activeCamera.presets as preset (preset.id)}
             {@const active = activeCamera.activePresetId === preset.id}
-            <button
-              type="button"
-              aria-pressed={active}
-              onclick={() => app.gotoPreset(preset.id)}
-              class="flex items-center justify-between rounded-[var(--r-ctrl)] border px-2 py-1.5 text-[12px] font-medium transition-colors duration-150 {active
+            <div
+              class="group/preset flex min-w-0 items-center rounded-[var(--r-ctrl)] border transition-colors duration-150 {active
                 ? 'border-[var(--invert-bg)] bg-[var(--invert-bg)] text-[var(--invert-ink)]'
                 : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'}"
             >
-              <span class="truncate">{preset.name}</span>
-              <span
-                class="tabular rounded-[var(--r-ctrl)] border px-1.5 py-0.5 text-[11px] {active
-                  ? 'border-current text-[var(--invert-ink)] opacity-80'
-                  : 'border-[var(--border-strong)] text-[var(--ink-muted)]'}"
+              <button
+                type="button"
+                onclick={() => void app.gotoPreset(preset.id)}
+                class="flex min-w-0 flex-1 items-center justify-between gap-1.5 px-2 py-1.5 text-left text-[12px] font-medium"
               >
-                {preset.hotkey}
-              </span>
-            </button>
+                <span class="min-w-0 truncate" title={preset.name}>{preset.name}</span>
+                {#if preset.hotkey !== null}
+                  <span
+                    class="tabular shrink-0 rounded-[var(--r-ctrl)] border px-1.5 py-0.5 text-[11px] {active
+                      ? 'border-current text-[var(--invert-ink)] opacity-80'
+                      : 'border-[var(--border-strong)] text-[var(--ink-muted)]'}"
+                  >
+                    {preset.hotkey}
+                  </span>
+                {/if}
+              </button>
+              <button
+                type="button"
+                onclick={() => void app.removePreset(preset.id)}
+                aria-label="Remove preset {preset.name}"
+                title="Remove preset {preset.name}"
+                class="mr-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-[var(--r-ctrl)] opacity-0 transition-opacity duration-150 group-hover/preset:opacity-100 focus-visible:opacity-100 {active
+                  ? 'text-[var(--invert-ink)] hover:bg-current/15'
+                  : 'text-[var(--ink-muted)] hover:bg-[var(--bg-shell)] hover:text-[var(--ink-primary)]'}"
+              >
+                <Icon name="close" size={11} />
+              </button>
+            </div>
           {/each}
         </div>
 
-        <button
-          type="button"
-          aria-pressed={app.patrolActive}
-          onclick={() => app.togglePatrol()}
-          class="flex w-full items-center justify-between rounded-[var(--r-ctrl)] border px-2.5 py-2 text-[12px] font-medium transition-colors duration-150 {app.patrolActive
-            ? 'border-[var(--invert-bg)] bg-[var(--invert-bg)] text-[var(--invert-ink)]'
-            : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'}"
-        >
-          <span>Patrol Tour</span>
-          <span
-            class="tabular text-[11px] {app.patrolActive
-              ? 'text-[var(--invert-ink)] opacity-80'
-              : 'text-[var(--ink-muted)]'}"
+        <div class="flex items-center gap-1.5">
+          <button
+            type="button"
+            disabled={ptzDisabled || activeCamera.presets.length === 0}
+            aria-pressed={app.patrolActive}
+            onclick={() => void app.togglePatrol()}
+            class="flex flex-1 items-center justify-between rounded-[var(--r-ctrl)] border px-2.5 py-2 text-[12px] font-medium transition-colors duration-150 disabled:opacity-40 {app.patrolActive
+              ? 'border-[var(--invert-bg)] bg-[var(--invert-bg)] text-[var(--invert-ink)]'
+              : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'}"
           >
-            {app.patrolActive ? 'Running' : 'Off'}
-          </span>
-        </button>
+            <span>Patrol Tour</span>
+            <span
+              class="tabular text-[11px] {app.patrolActive
+                ? 'text-[var(--invert-ink)] opacity-80'
+                : 'text-[var(--ink-muted)]'}"
+            >
+              {app.patrolActive ? 'Running' : 'Off'}
+            </span>
+          </button>
+          <button
+            type="button"
+            disabled={ptzDisabled || activeCamera.presets.length === 0}
+            aria-label="Configure Patrol Tour"
+            title="Configure Patrol Tour"
+            onclick={toggleTourBuilder}
+            class="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] disabled:opacity-40"
+          >
+            <Icon name="sliders" size={13} />
+          </button>
+        </div>
+
+        {#if tourBuilderOpen}
+          <div class="flex flex-col gap-2 rounded-[var(--r-panel)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2">
+            <div class="flex flex-col gap-1">
+              {#each draftSteps as step, idx (idx)}
+                <div class="flex items-center justify-between gap-1.5 rounded-[var(--r-ctrl)] bg-[var(--bg-shell)] px-2 py-1 text-[11px]">
+                  <span class="min-w-0 flex-1 truncate text-[var(--ink-primary)]">
+                    {presetNameById(step.presetId)}
+                  </span>
+                  <span class="tabular shrink-0 text-[var(--ink-muted)]">{step.dwellSecs}s</span>
+                  <button
+                    type="button"
+                    aria-label="Remove tour step"
+                    onclick={() => removeDraftStep(idx)}
+                    class="flex h-4 w-4 shrink-0 items-center justify-center text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                  >
+                    <Icon name="close" size={10} />
+                  </button>
+                </div>
+              {/each}
+            </div>
+
+            <div class="flex items-center gap-1">
+              <select
+                bind:value={draftPresetId}
+                aria-label="Tour preset"
+                class="min-w-0 flex-1 rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-shell)] px-1.5 py-1 text-[11px] text-[var(--ink-primary)]"
+              >
+                {#each activeCamera.presets as preset (preset.id)}
+                  <option value={preset.id}>{preset.name}</option>
+                {/each}
+              </select>
+              <input
+                type="number"
+                min="3"
+                max="300"
+                bind:value={draftDwellSecs}
+                aria-label="Dwell seconds"
+                class="tabular w-12 rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-shell)] px-1.5 py-1 text-[11px] text-[var(--ink-primary)]"
+              />
+              <button
+                type="button"
+                aria-label="Add tour step"
+                onclick={addDraftStep}
+                class="flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-shell)] text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+              >
+                <Icon name="plus" size={11} />
+              </button>
+            </div>
+
+            <div class="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={draftSteps.length === 0}
+                onclick={() => void saveDraftTour()}
+                class="flex-1 rounded-[var(--r-ctrl)] bg-[var(--invert-bg)] px-2 py-1 text-[11px] font-semibold text-[var(--invert-ink)] hover:opacity-90 disabled:opacity-40"
+              >
+                Save Tour
+              </button>
+              <button
+                type="button"
+                onclick={() => (tourBuilderOpen = false)}
+                class="rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] px-2 py-1 text-[11px] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)]"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        {/if}
+
+        {#if app.ptzError}
+          <div class="truncate text-[11px] text-[var(--status-warn)]" title={app.ptzError}>
+            {app.ptzError}
+          </div>
+        {/if}
       </div>
     {:else}
       <div class="flex flex-col gap-3">

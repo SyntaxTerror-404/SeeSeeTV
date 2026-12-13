@@ -18,9 +18,131 @@
   } = $props();
 
   const runningInTauri = isTauri();
+  let tileEl: HTMLDivElement | undefined = $state();
   let canvasEl: HTMLCanvasElement | undefined = $state();
   let videoEl: HTMLVideoElement | undefined = $state();
   let hevcAlert = $derived(app.hevcAlerts[camera.id]);
+
+  // Per-tile digital zoom (1x-8x) & click-drag pan
+  let digitalZoom = $state<number>(1);
+  let digitalPanX = $state<number>(0);
+  let digitalPanY = $state<number>(0);
+  let dragging = $state<boolean>(false);
+  let dragPointerId: number | null = null;
+  let dragStartX = 0;
+  let dragStartY = 0;
+  let dragOriginPanX = 0;
+  let dragOriginPanY = 0;
+  let didDrag = false;
+  let lastCameraId = '';
+
+  $effect(() => {
+    if (camera.id !== lastCameraId) {
+      lastCameraId = camera.id;
+      digitalZoom = 1;
+      digitalPanX = 0;
+      digitalPanY = 0;
+      dragging = false;
+      dragPointerId = null;
+    }
+  });
+
+  function clampPan(panX: number, panY: number, zoom: number): { x: number; y: number } {
+    if (zoom <= 1 || !tileEl) return { x: 0, y: 0 };
+    const rect = tileEl.getBoundingClientRect();
+    const maxX = Math.max(0, (rect.width * (zoom - 1)) / 2);
+    const maxY = Math.max(0, (rect.height * (zoom - 1)) / 2);
+    return {
+      x: Math.max(-maxX, Math.min(maxX, panX)),
+      y: Math.max(-maxY, Math.min(maxY, panY))
+    };
+  }
+
+  function resetDigitalZoom() {
+    digitalZoom = 1;
+    digitalPanX = 0;
+    digitalPanY = 0;
+  }
+
+  function nonPassiveWheel(node: HTMLElement, callback: (event: WheelEvent) => void) {
+    let handler = callback;
+    const listener = (event: WheelEvent) => handler(event);
+    node.addEventListener('wheel', listener, { passive: false });
+    return {
+      update(newCallback: (event: WheelEvent) => void) {
+        handler = newCallback;
+      },
+      destroy() {
+        node.removeEventListener('wheel', listener);
+      }
+    };
+  }
+
+  function handleWheel(e: WheelEvent) {
+    e.preventDefault();
+    if (e.deltaY === 0) return;
+
+    const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
+    const nextZoomRaw = digitalZoom * factor;
+    const nextZoom = nextZoomRaw < 1.03 ? 1 : Math.min(8, +nextZoomRaw.toFixed(2));
+    if (nextZoom === digitalZoom) return;
+
+    const clamped = clampPan(digitalPanX, digitalPanY, nextZoom);
+    digitalZoom = nextZoom;
+    digitalPanX = clamped.x;
+    digitalPanY = clamped.y;
+  }
+
+  function handlePointerDown(e: PointerEvent) {
+    if (e.button !== 0 || digitalZoom <= 1) return;
+    if ((e.target as HTMLElement | null)?.closest('button')) return;
+    dragPointerId = e.pointerId;
+    dragStartX = e.clientX;
+    dragStartY = e.clientY;
+    dragOriginPanX = digitalPanX;
+    dragOriginPanY = digitalPanY;
+    didDrag = false;
+    dragging = true;
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  }
+
+  function handlePointerMove(e: PointerEvent) {
+    if (!dragging || e.pointerId !== dragPointerId) return;
+    const dx = e.clientX - dragStartX;
+    const dy = e.clientY - dragStartY;
+    if (!didDrag && Math.hypot(dx, dy) > 4) {
+      didDrag = true;
+    }
+    if (!didDrag) return;
+    const clamped = clampPan(dragOriginPanX + dx, dragOriginPanY + dy, digitalZoom);
+    digitalPanX = clamped.x;
+    digitalPanY = clamped.y;
+  }
+
+  function endPointerDrag(e: PointerEvent) {
+    if (!dragging || e.pointerId !== dragPointerId) return;
+    dragging = false;
+    dragPointerId = null;
+    const el = e.currentTarget as HTMLElement;
+    if (el.hasPointerCapture(e.pointerId)) {
+      el.releasePointerCapture(e.pointerId);
+    }
+  }
+
+  function handleTileClick() {
+    if (didDrag) {
+      didDrag = false;
+      return;
+    }
+    app.selectCamera(camera.id);
+  }
+
+  function handleTileKeydown(e: KeyboardEvent) {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      app.selectCamera(camera.id);
+    }
+  }
 
   let videoFilter = $derived.by(() => {
     const bright = 0.65 + (camera.imaging.brightness / 100) * 0.7;
@@ -30,12 +152,16 @@
   });
 
   let videoTransform = $derived.by(() => {
-    if (camera.zoomFactor === 1 && camera.panOffset === 0 && camera.tiltOffset === 0) {
+    const hasPtzSim =
+      !runningInTauri &&
+      (camera.zoomFactor !== 1 || camera.panOffset !== 0 || camera.tiltOffset !== 0);
+    if (digitalZoom === 1 && digitalPanX === 0 && digitalPanY === 0 && !hasPtzSim) {
       return 'none';
     }
-    const tx = camera.panOffset * 8;
-    const ty = camera.tiltOffset * 6;
-    return `scale(${camera.zoomFactor}) translate(${tx}px, ${ty}px)`;
+    const tx = digitalPanX + (runningInTauri ? 0 : camera.panOffset * 8);
+    const ty = digitalPanY + (runningInTauri ? 0 : camera.tiltOffset * 6);
+    const scale = digitalZoom * (runningInTauri ? 1 : camera.zoomFactor);
+    return `translate(${tx.toFixed(1)}px, ${ty.toFixed(1)}px) scale(${scale.toFixed(2)})`;
   });
 
   function formatDuration(sec: number): string {
@@ -215,15 +341,26 @@
 
 <svelte:window onresize={drawScene} />
 
-<!-- svelte-ignore a11y_click_events_have_key_events -->
 <div
+  bind:this={tileEl}
   role="button"
   tabindex="0"
-  onclick={() => app.selectCamera(camera.id)}
+  use:nonPassiveWheel={handleWheel}
+  onpointerdown={handlePointerDown}
+  onpointermove={handlePointerMove}
+  onpointerup={endPointerDrag}
+  onpointercancel={endPointerDrag}
+  onclick={handleTileClick}
+  onkeydown={handleTileKeydown}
   ondblclick={() => app.toggleGridFocus(camera.id)}
-  class="relative h-full w-full cursor-pointer overflow-hidden bg-black {selected
+  class="relative h-full w-full overflow-hidden bg-black {digitalZoom > 1
+    ? dragging
+      ? 'cursor-grabbing'
+      : 'cursor-grab'
+    : 'cursor-pointer'} {selected
     ? 'outline-2 -outline-offset-2 outline-[var(--ink-primary)]'
     : ''}"
+  style:touch-action={digitalZoom > 1 ? 'none' : undefined}
 >
   {#if runningInTauri}
     <video
@@ -236,12 +373,18 @@
       style:filter={videoFilter}
     ></video>
   {:else}
-    <canvas bind:this={canvasEl} class="absolute inset-0 block h-full w-full"></canvas>
+    <canvas
+      bind:this={canvasEl}
+      class="absolute inset-0 block h-full w-full"
+      style:transform={digitalZoom > 1 || digitalPanX !== 0 || digitalPanY !== 0
+        ? `translate(${digitalPanX.toFixed(1)}px, ${digitalPanY.toFixed(1)}px) scale(${digitalZoom.toFixed(2)})`
+        : 'none'}
+    ></canvas>
   {/if}
 
   <div class="pointer-events-none absolute top-3 right-3 left-3 flex items-center justify-between gap-2">
     <span
-      class="tabular inline-flex items-center gap-2 rounded-[var(--r-ctrl)] border border-white/15 bg-black/75 px-2.5 py-1 text-[11px] text-white backdrop-blur-md"
+      class="tabular inline-flex min-w-0 max-w-[calc(100%-96px)] items-center gap-2 rounded-[var(--r-ctrl)] border border-white/15 bg-black/75 px-2.5 py-1 text-[11px] text-white backdrop-blur-md"
     >
       <span
         class="h-[7px] w-[7px] shrink-0 rounded-full"
@@ -251,7 +394,7 @@
             ? 'var(--status-warn)'
             : 'var(--status-offline)'}
       ></span>
-      <span>
+      <span class="min-w-0 truncate" title={camera.name}>
         {camera.name}{camera.status === 'connecting'
           ? ' · Connecting'
           : camera.status === 'reconnecting'
@@ -260,23 +403,54 @@
       </span>
       {#if !compact}
         {#if runningInTauri && camera.status === 'live'}
-          <span class="opacity-80">
+          <span class="shrink-0 opacity-80">
             {camera.resolution} · {Math.round(camera.fps ?? 0)}fps · {camera.bitrateKbps ?? 0} kbps
           </span>
         {:else if !runningInTauri}
-          <span class="opacity-80">{nowText}</span>
+          <span class="shrink-0 opacity-80">{nowText}</span>
         {/if}
       {/if}
     </span>
 
-    {#if app.recording && camera.id === app.activeCameraId}
-      <span
-        class="tabular inline-flex items-center gap-1.5 rounded-[var(--r-ctrl)] bg-[var(--status-rec)] px-2.5 py-1 text-[11px] font-medium text-white"
-      >
-        <span class="h-[7px] w-[7px] rounded-full bg-white"></span>
-        <span>REC {formatDuration(app.recordingSeconds)}</span>
-      </span>
-    {/if}
+    <div class="pointer-events-auto flex shrink-0 items-center gap-1">
+      {#if digitalZoom > 1}
+        <button
+          type="button"
+          onclick={(e) => {
+            e.stopPropagation();
+            resetDigitalZoom();
+          }}
+          aria-label="Reset zoom"
+          title="Reset digital zoom"
+          class="tabular inline-flex items-center rounded-[var(--r-ctrl)] border border-white/20 bg-black/80 px-2 py-1 text-[11px] font-medium text-white backdrop-blur-md transition-colors duration-150 hover:bg-white hover:text-black"
+        >
+          {digitalZoom.toFixed(1)}×
+        </button>
+      {/if}
+
+      {#if app.layout !== '1x1'}
+        <button
+          type="button"
+          onclick={(e) => {
+            e.stopPropagation();
+            app.toggleQuality(camera.id);
+          }}
+          aria-label="Toggle stream quality for {camera.name}"
+          class="tabular inline-flex items-center rounded-[var(--r-ctrl)] border border-white/20 bg-black/80 px-1.5 py-1 text-[11px] font-medium text-white backdrop-blur-md transition-colors duration-150 hover:bg-white hover:text-black"
+        >
+          {camera.quality}
+        </button>
+      {/if}
+
+      {#if app.recording && camera.id === app.activeCameraId}
+        <span
+          class="tabular pointer-events-none inline-flex items-center gap-1.5 rounded-[var(--r-ctrl)] bg-[var(--status-rec)] px-2.5 py-1 text-[11px] font-medium text-white"
+        >
+          <span class="h-[7px] w-[7px] rounded-full bg-white"></span>
+          <span>REC {formatDuration(app.recordingSeconds)}</span>
+        </span>
+      {/if}
+    </div>
   </div>
 
   {#if hevcAlert}
@@ -303,7 +477,7 @@
 
   {#if camera.status === 'offline' || camera.status === 'auth_error'}
     <div class="absolute inset-0 flex flex-col items-center justify-center gap-2.5 bg-black/80 text-white">
-      <span class="text-[13px] font-medium">
+      <span class="max-w-[85%] truncate text-[13px] font-medium">
         {camera.status === 'auth_error' ? `${camera.name} · Authentication failed` : `${camera.name} Offline`}
       </span>
       <button

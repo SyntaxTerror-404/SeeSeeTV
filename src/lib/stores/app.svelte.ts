@@ -2,6 +2,7 @@ import { isTauri } from '../ipc/client';
 import {
   deleteCamera as ipcDeleteCamera,
   listCameras as ipcListCameras,
+  reorderCameras as ipcReorderCameras,
   saveCamera as ipcSaveCamera
 } from '../ipc/cameras';
 import {
@@ -10,11 +11,29 @@ import {
   setHostHevcSupport,
   streamSwitchProfile
 } from '../ipc/stream';
+import {
+  onPtzTourState,
+  ptzDeleteTour,
+  ptzGotoPreset,
+  ptzListPresets,
+  ptzListTours,
+  ptzMove,
+  ptzRemovePreset,
+  ptzSavePreset,
+  ptzSaveTour,
+  ptzStop,
+  ptzTourStart,
+  ptzTourStop
+} from '../ipc/ptz';
 import { probeHevcSupport } from '../media/hevcProbe';
 import type {
   CameraRecordDto,
   CameraStatusEvent,
   HevcUnsupportedEvent,
+  PtzPresetDto,
+  PtzTourDto,
+  PtzTourStateEvent,
+  PtzTourStepDto,
   SaveCameraInput
 } from '../ipc/types';
 import type {
@@ -26,6 +45,7 @@ import type {
   LayoutMode,
   RecordingSegment,
   StreamMode,
+  StreamQuality,
   ThemeMode
 } from '../types';
 
@@ -154,6 +174,7 @@ function recordToCamera(record: CameraRecordDto): Camera {
     zoomFactor: 1,
     activePresetId: null,
     presets: [],
+    tours: [],
     imaging: { ir: 'auto', brightness: 50, contrast: 50, saturation: 50, sharpness: 50 },
     onvifPort: record.onvifPort,
     xaddr: record.xaddr,
@@ -187,6 +208,18 @@ function mapStreamStateToStatus(state: CameraStatusEvent['state']): CameraStatus
   }
 }
 
+export function resolveTargetProfileToken(
+  cam: Camera,
+  isFocusTile: boolean,
+  override?: StreamQuality
+): string | null {
+  const mainToken = cam.preferredProfileToken ?? cam.profiles?.[0]?.token ?? null;
+  const subToken = cam.substreamProfileToken ?? mainToken;
+  if (override === 'HD') return mainToken;
+  if (override === 'SD') return subToken;
+  return isFocusTile ? mainToken : subToken;
+}
+
 class AppStore {
   private readonly runningInTauri = isTauri();
 
@@ -195,6 +228,7 @@ class AppStore {
   hevcSupported = $state<boolean>(true);
   hevcAlerts = $state<Record<string, HevcUnsupportedEvent>>({});
   reconnectNonce = $state<Record<string, number>>({});
+  qualityOverrides = $state<Record<string, StreamQuality>>({});
 
   // Launch state: cleanest live stage first (both drawers hidden)
   sidebarOpen = $state<boolean>(false);
@@ -215,7 +249,9 @@ class AppStore {
   recordingSeconds = $state<number>(0);
 
   ptzSpeed = $state<number>(60);
-  patrolActive = $state<boolean>(false);
+  ptzBusy = $state<boolean>(false);
+  ptzError = $state<string | null>(null);
+  patrolStateByCamera = $state<Record<string, PtzTourStateEvent>>({});
 
   snapshotToastVisible = $state<boolean>(false);
   snapshotFilename = $state<string>('');
@@ -230,9 +266,24 @@ class AppStore {
 
   private recInterval: ReturnType<typeof setInterval> | null = null;
   private toastTimeout: ReturnType<typeof setTimeout> | null = null;
+  private ptzKeepaliveTimer: ReturnType<typeof setInterval> | null = null;
+  private movingCameraId: string | null = null;
+  private mockPatrolTimers = new Map<string, ReturnType<typeof setInterval>>();
 
   get activeCamera(): Camera | null {
     return this.cameras.find((c) => c.id === this.activeCameraId) ?? this.cameras[0] ?? null;
+  }
+
+  get patrolActive(): boolean {
+    const cam = this.activeCamera;
+    if (!cam) return false;
+    return this.patrolStateByCamera[cam.id]?.active ?? false;
+  }
+
+  get activePatrol(): PtzTourStateEvent | null {
+    const cam = this.activeCamera;
+    if (!cam) return null;
+    return this.patrolStateByCamera[cam.id] ?? null;
   }
 
   get playbackSpeed(): number {
@@ -250,10 +301,54 @@ class AppStore {
     if (this.layout === '1x1') {
       return this.activeCamera ? [this.activeCamera] : [];
     }
-    if (this.layout === '1x2') return this.cameras.slice(0, 2);
-    if (this.layout === '2x2') return this.cameras.slice(0, 4);
-    if (this.layout === '3x3') return this.cameras.slice(0, 9);
-    return this.cameras.slice(0, 4);
+    if (this.layout === 'focus') {
+      if (!this.activeCamera) return [];
+      const strip = this.cameras.filter((c) => c.id !== this.activeCamera!.id).slice(0, 3);
+      return [this.activeCamera, ...strip];
+    }
+    const maxSlots = this.layout === '1x2' ? 2 : this.layout === '2x2' ? 4 : 9;
+    const slice = this.cameras.slice(0, maxSlots);
+    const active = this.activeCamera;
+    if (active && !slice.some((c) => c.id === active.id) && slice.length > 0) {
+      return [...slice.slice(0, maxSlots - 1), active];
+    }
+    return slice;
+  }
+
+  isCameraFocusTile(camId: string): boolean {
+    if (this.layout === '1x1') return true;
+    if (this.layout === 'focus') return camId === this.activeCamera?.id;
+    return false;
+  }
+
+  syncVisibleStreamProfiles() {
+    for (const cam of this.visibleCameras) {
+      const isFocus = this.isCameraFocusTile(cam.id);
+      const override = this.qualityOverrides[cam.id];
+      const desiredQuality: StreamQuality =
+        override ?? (isFocus ? 'HD' : cam.substreamProfileToken || !this.runningInTauri ? 'SD' : 'HD');
+
+      if (!this.runningInTauri) {
+        if (cam.quality !== desiredQuality) {
+          cam.quality = desiredQuality;
+          cam.resolution =
+            cam.status === 'offline' || cam.status === 'auth_error'
+              ? 'Offline'
+              : desiredQuality === 'HD'
+                ? '1080p'
+                : '480p';
+        }
+        continue;
+      }
+
+      const targetToken = resolveTargetProfileToken(cam, isFocus, override);
+      if (targetToken && targetToken !== cam.activeProfileToken) {
+        void this.switchCameraProfile(cam.id, targetToken).catch(() => {});
+      } else {
+        cam.quality =
+          targetToken && targetToken === cam.substreamProfileToken ? 'SD' : 'HD';
+      }
+    }
   }
 
   async init(): Promise<() => void> {
@@ -265,6 +360,7 @@ class AppStore {
     const unlistenHevc = await onCameraHevcUnsupported((ev) => {
       this.hevcAlerts = { ...this.hevcAlerts, [ev.cameraId]: ev };
     });
+    const unlistenTour = await onPtzTourState((ev) => this.applyTourStateEvent(ev));
 
     const hevc = await probeHevcSupport();
     this.hevcSupported = hevc.supported;
@@ -275,6 +371,7 @@ class AppStore {
     return () => {
       unlistenStatus();
       unlistenHevc();
+      unlistenTour();
     };
   }
 
@@ -289,6 +386,52 @@ class AppStore {
       this.activeCameraId = this.cameras[0].id;
     } else if (this.cameras.length === 0) {
       this.activeCameraId = '';
+    }
+    this.syncVisibleStreamProfiles();
+    if (this.activeCameraId) {
+      void this.loadPtzData(this.activeCameraId, false);
+    }
+  }
+
+  private applyTourStateEvent(ev: PtzTourStateEvent) {
+    this.patrolStateByCamera = {
+      ...this.patrolStateByCamera,
+      [ev.cameraId]: ev
+    };
+    const cam = this.cameras.find((c) => c.id === ev.cameraId);
+    if (cam && ev.active && ev.currentPresetId) {
+      cam.activePresetId = ev.currentPresetId;
+    }
+  }
+
+  private mapPresetDto(dto: PtzPresetDto) {
+    return {
+      id: dto.id,
+      onvifToken: dto.onvifToken,
+      name: dto.name,
+      hotkey: dto.hotkey,
+      pan: 0,
+      tilt: 0,
+      zoom: 1
+    };
+  }
+
+  async loadPtzData(cameraId: string, syncRemote = false): Promise<void> {
+    if (!this.runningInTauri || !cameraId) return;
+    const cam = this.cameras.find((c) => c.id === cameraId);
+    if (!cam) return;
+    try {
+      const [presets, tours] = await Promise.all([
+        ptzListPresets(cameraId, syncRemote),
+        ptzListTours(cameraId)
+      ]);
+      const target = this.cameras.find((c) => c.id === cameraId);
+      if (!target) return;
+      target.presets = presets.map((p) => this.mapPresetDto(p));
+      target.tours = tours;
+      this.ptzError = null;
+    } catch (err) {
+      this.ptzError = err instanceof Error ? err.message : String(err);
     }
   }
 
@@ -326,6 +469,7 @@ class AppStore {
     }
     this.activeCameraId = cam.id;
     this.addCameraOpen = false;
+    this.syncVisibleStreamProfiles();
     return cam;
   }
 
@@ -341,6 +485,40 @@ class AppStore {
       const next = { ...this.hevcAlerts };
       delete next[id];
       this.hevcAlerts = next;
+    }
+    if (this.qualityOverrides[id]) {
+      const next = { ...this.qualityOverrides };
+      delete next[id];
+      this.qualityOverrides = next;
+    }
+    this.syncVisibleStreamProfiles();
+  }
+
+  async reorderCameras(orderedIds: string[]): Promise<void> {
+    const prev = [...this.cameras];
+    const byId = new Map(prev.map((c) => [c.id, c]));
+    const reordered: Camera[] = [];
+    for (const id of orderedIds) {
+      const cam = byId.get(id);
+      if (cam) {
+        reordered.push(cam);
+        byId.delete(id);
+      }
+    }
+    for (const remaining of byId.values()) {
+      reordered.push(remaining);
+    }
+    this.cameras = reordered;
+    this.syncVisibleStreamProfiles();
+
+    if (this.runningInTauri) {
+      try {
+        await ipcReorderCameras(reordered.map((c) => c.id));
+      } catch (err) {
+        this.cameras = prev;
+        this.syncVisibleStreamProfiles();
+        throw err;
+      }
     }
   }
 
@@ -368,7 +546,14 @@ class AppStore {
   }
 
   selectCamera(id: string) {
+    if (this.movingCameraId && this.movingCameraId !== id) {
+      this.stopPtz();
+    }
     this.activeCameraId = id;
+    this.syncVisibleStreamProfiles();
+    if (this.runningInTauri) {
+      void this.loadPtzData(id, false);
+    }
   }
 
   toggleSidebar() {
@@ -377,11 +562,17 @@ class AppStore {
 
   toggleInspector() {
     this.inspectorOpen = !this.inspectorOpen;
+    if (this.inspectorOpen && this.activeCameraId && this.runningInTauri) {
+      void this.loadPtzData(this.activeCameraId, false);
+    }
   }
 
   openInspectorTab(tab: 'ptz' | 'imaging') {
     this.inspectorTab = tab;
     this.inspectorOpen = true;
+    if (this.activeCameraId && this.runningInTauri) {
+      void this.loadPtzData(this.activeCameraId, false);
+    }
   }
 
   setLayout(next: LayoutMode) {
@@ -389,6 +580,7 @@ class AppStore {
     if (next !== '1x1') {
       this.previousGridLayout = null;
     }
+    this.syncVisibleStreamProfiles();
   }
 
   toggleGridFocus(camId: string) {
@@ -400,12 +592,14 @@ class AppStore {
       this.layout = this.previousGridLayout;
       this.previousGridLayout = null;
     }
+    this.syncVisibleStreamProfiles();
   }
 
   exitFocusToGrid(): boolean {
     if (this.layout === '1x1' && this.previousGridLayout) {
       this.layout = this.previousGridLayout;
       this.previousGridLayout = null;
+      this.syncVisibleStreamProfiles();
       return true;
     }
     return false;
@@ -470,38 +664,129 @@ class AppStore {
     this.snapshotToastVisible = false;
   }
 
-  toggleQuality() {
-    const cam = this.activeCamera;
+  toggleQuality(cameraId?: string) {
+    const cam = cameraId
+      ? this.cameras.find((c) => c.id === cameraId) ?? null
+      : this.activeCamera;
     if (!cam) return;
+    const nextQuality: StreamQuality = cam.quality === 'HD' ? 'SD' : 'HD';
+    this.qualityOverrides = {
+      ...this.qualityOverrides,
+      [cam.id]: nextQuality
+    };
+
     if (this.runningInTauri && cam.preferredProfileToken && cam.substreamProfileToken) {
       const nextToken =
-        cam.activeProfileToken === cam.substreamProfileToken
-          ? cam.preferredProfileToken
-          : cam.substreamProfileToken;
+        nextQuality === 'SD' ? cam.substreamProfileToken : cam.preferredProfileToken;
       void this.switchCameraProfile(cam.id, nextToken);
       return;
     }
-    cam.quality = cam.quality === 'HD' ? 'SD' : 'HD';
+    cam.quality = nextQuality;
     cam.resolution =
-      cam.status === 'offline' ? 'Offline' : cam.quality === 'HD' ? '1080p' : '480p';
+      cam.status === 'offline' || cam.status === 'auth_error'
+        ? 'Offline'
+        : nextQuality === 'HD'
+          ? '1080p'
+          : '480p';
   }
 
-  nudgePtz(dx: number, dy: number, dz = 0) {
-    const cam = this.activeCamera;
-    if (!cam) return;
-    const step = Math.max(0.5, (this.ptzSpeed / 100) * 2.5);
-    cam.panOffset = Math.max(-8, Math.min(8, +(cam.panOffset + dx * step).toFixed(2)));
-    cam.tiltOffset = Math.max(-6, Math.min(6, +(cam.tiltOffset + dy * step).toFixed(2)));
-    if (dz !== 0) {
-      cam.zoomFactor = Math.max(1, Math.min(4, +(cam.zoomFactor + dz * 0.2).toFixed(2)));
+  private clearMockPatrol(cameraId: string) {
+    const timer = this.mockPatrolTimers.get(cameraId);
+    if (timer) {
+      clearInterval(timer);
+      this.mockPatrolTimers.delete(cameraId);
+    }
+    if (this.patrolStateByCamera[cameraId]?.active) {
+      this.applyTourStateEvent({
+        cameraId,
+        tourId: null,
+        active: false,
+        currentPresetId: null
+      });
     }
   }
 
-  stopPtz() {
-    // Hook for ONVIF PTZ Stop command + dead-man cancellation
+  private clearPtzKeepalive() {
+    if (this.ptzKeepaliveTimer) {
+      clearInterval(this.ptzKeepaliveTimer);
+      this.ptzKeepaliveTimer = null;
+    }
   }
 
-  gotoPreset(hotkeyOrId: number | string) {
+  startPtzMove(pan: number, tilt: number, zoom = 0) {
+    const cam = this.activeCamera;
+    if (!cam) return;
+    if (pan === 0 && tilt === 0 && zoom === 0) {
+      this.stopPtz();
+      return;
+    }
+
+    if (this.movingCameraId && this.movingCameraId !== cam.id) {
+      this.stopPtz();
+    }
+    this.clearPtzKeepalive();
+    this.ptzError = null;
+
+    if (!this.runningInTauri) {
+      this.clearMockPatrol(cam.id);
+      this.movingCameraId = cam.id;
+      const applyMockStep = () => {
+        const step = Math.max(0.5, (this.ptzSpeed / 100) * 2.5);
+        cam.panOffset = Math.max(-8, Math.min(8, +(cam.panOffset - pan * step).toFixed(2)));
+        cam.tiltOffset = Math.max(-6, Math.min(6, +(cam.tiltOffset + tilt * step).toFixed(2)));
+        if (zoom !== 0) {
+          cam.zoomFactor = Math.max(1, Math.min(4, +(cam.zoomFactor + zoom * 0.2).toFixed(2)));
+        }
+      };
+      applyMockStep();
+      this.ptzKeepaliveTimer = setInterval(applyMockStep, 160);
+      return;
+    }
+
+    if (this.patrolStateByCamera[cam.id]?.active) {
+      this.applyTourStateEvent({
+        cameraId: cam.id,
+        tourId: null,
+        active: false,
+        currentPresetId: null
+      });
+    }
+
+    const scale = Math.max(0.1, Math.min(1, this.ptzSpeed / 100));
+    const vx = +(pan * scale).toFixed(3);
+    const vy = +(tilt * scale).toFixed(3);
+    const vz = +(zoom * scale).toFixed(3);
+    const camId = cam.id;
+    this.movingCameraId = camId;
+
+    const sendMove = () => {
+      void ptzMove(camId, vx, vy, vz).catch((err) => {
+        this.ptzError = err instanceof Error ? err.message : String(err);
+      });
+    };
+    sendMove();
+    // Renew before the mandatory 2.5s Rust dead-man timeout
+    this.ptzKeepaliveTimer = setInterval(sendMove, 1200);
+  }
+
+  nudgePtz(dx: number, dy: number, dz = 0) {
+    // Legacy signature compatibility: dx previously used +1 for left, -1 for right; convert to ONVIF (+1 right, -1 left)
+    this.startPtzMove(-dx, dy, dz);
+  }
+
+  stopPtz() {
+    this.clearPtzKeepalive();
+    const targetId = this.movingCameraId ?? this.activeCamera?.id ?? null;
+    this.movingCameraId = null;
+    if (!targetId) return;
+    if (!this.runningInTauri) return;
+
+    const cam = this.cameras.find((c) => c.id === targetId);
+    if (!cam?.hasPtz && !cam?.xaddr) return;
+    void ptzStop(targetId).catch(() => {});
+  }
+
+  async gotoPreset(hotkeyOrId: number | string): Promise<void> {
     const cam = this.activeCamera;
     if (!cam) return;
     const preset =
@@ -509,14 +794,220 @@ class AppStore {
         ? cam.presets.find((p) => p.hotkey === hotkeyOrId)
         : cam.presets.find((p) => p.id === hotkeyOrId);
     if (!preset) return;
-    cam.activePresetId = preset.id;
-    cam.panOffset = preset.pan;
-    cam.tiltOffset = preset.tilt;
-    cam.zoomFactor = preset.zoom;
+
+    if (!this.runningInTauri) {
+      this.clearMockPatrol(cam.id);
+      cam.activePresetId = preset.id;
+      cam.panOffset = preset.pan;
+      cam.tiltOffset = preset.tilt;
+      cam.zoomFactor = preset.zoom;
+      return;
+    }
+
+    this.ptzError = null;
+    const speed = Math.max(0.1, Math.min(1, this.ptzSpeed / 100));
+    try {
+      await ptzGotoPreset(cam.id, preset.id, speed);
+      cam.activePresetId = preset.id;
+    } catch (err) {
+      this.ptzError = err instanceof Error ? err.message : String(err);
+    }
   }
 
-  togglePatrol() {
-    this.patrolActive = !this.patrolActive;
+  async savePreset(name: string, hotkey: number | null): Promise<void> {
+    const cam = this.activeCamera;
+    if (!cam) return;
+    const trimmed = name.trim();
+    if (!trimmed) return;
+
+    if (!this.runningInTauri) {
+      if (hotkey !== null) {
+        for (const p of cam.presets) {
+          if (p.hotkey === hotkey) p.hotkey = null;
+        }
+      }
+      const id = `p-${Date.now()}`;
+      cam.presets.push({
+        id,
+        name: trimmed,
+        hotkey,
+        pan: cam.panOffset,
+        tilt: cam.tiltOffset,
+        zoom: cam.zoomFactor
+      });
+      cam.activePresetId = id;
+      return;
+    }
+
+    this.ptzBusy = true;
+    this.ptzError = null;
+    try {
+      const saved = await ptzSavePreset({
+        cameraId: cam.id,
+        name: trimmed,
+        hotkey
+      });
+      await this.loadPtzData(cam.id, false);
+      cam.activePresetId = saved.id;
+    } catch (err) {
+      this.ptzError = err instanceof Error ? err.message : String(err);
+      throw err;
+    } finally {
+      this.ptzBusy = false;
+    }
+  }
+
+  async removePreset(presetId: string): Promise<void> {
+    const cam = this.activeCamera;
+    if (!cam) return;
+
+    if (!this.runningInTauri) {
+      cam.presets = cam.presets.filter((p) => p.id !== presetId);
+      if (cam.activePresetId === presetId) cam.activePresetId = null;
+      return;
+    }
+
+    this.ptzError = null;
+    try {
+      await ptzRemovePreset(cam.id, presetId);
+      cam.presets = cam.presets.filter((p) => p.id !== presetId);
+      if (cam.activePresetId === presetId) cam.activePresetId = null;
+    } catch (err) {
+      this.ptzError = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  async syncPresets(): Promise<void> {
+    const cam = this.activeCamera;
+    if (!cam || !this.runningInTauri) return;
+    this.ptzBusy = true;
+    try {
+      await this.loadPtzData(cam.id, true);
+    } finally {
+      this.ptzBusy = false;
+    }
+  }
+
+  async saveTour(name: string, steps: PtzTourStepDto[], tourId?: string): Promise<PtzTourDto | null> {
+    const cam = this.activeCamera;
+    if (!cam || steps.length === 0) return null;
+    const trimmed = name.trim() || 'Patrol';
+
+    if (!this.runningInTauri) {
+      const id = tourId ?? `tour-${Date.now()}`;
+      const tour: PtzTourDto = { id, cameraId: cam.id, name: trimmed, steps };
+      const list = cam.tours ?? [];
+      const idx = list.findIndex((t) => t.id === id);
+      if (idx >= 0) {
+        list[idx] = tour;
+      } else {
+        list.push(tour);
+      }
+      cam.tours = [...list];
+      return tour;
+    }
+
+    const saved = await ptzSaveTour({
+      id: tourId,
+      cameraId: cam.id,
+      name: trimmed,
+      steps
+    });
+    await this.loadPtzData(cam.id, false);
+    return saved;
+  }
+
+  async deleteTour(tourId: string): Promise<void> {
+    const cam = this.activeCamera;
+    if (!cam) return;
+    if (!this.runningInTauri) {
+      this.clearMockPatrol(cam.id);
+      cam.tours = (cam.tours ?? []).filter((t) => t.id !== tourId);
+      return;
+    }
+    await ptzDeleteTour(cam.id, tourId);
+    cam.tours = (cam.tours ?? []).filter((t) => t.id !== tourId);
+  }
+
+  async togglePatrol(tourId?: string): Promise<void> {
+    const cam = this.activeCamera;
+    if (!cam) return;
+    const isActive = this.patrolStateByCamera[cam.id]?.active ?? false;
+
+    if (isActive) {
+      await this.stopPatrol(cam.id);
+      return;
+    }
+
+    if (!this.runningInTauri) {
+      const tour = tourId
+        ? (cam.tours ?? []).find((t) => t.id === tourId)
+        : (cam.tours ?? [])[0];
+      const steps: PtzTourStepDto[] =
+        tour && tour.steps.length > 0
+          ? tour.steps
+          : cam.presets.map((p) => ({ presetId: p.id, dwellSecs: 3, speed: 0.6 }));
+      if (steps.length === 0) return;
+
+      let stepIdx = 0;
+      const runStep = () => {
+        const step = steps[stepIdx % steps.length];
+        const preset = cam.presets.find((p) => p.id === step.presetId);
+        if (preset) {
+          cam.activePresetId = preset.id;
+          cam.panOffset = preset.pan;
+          cam.tiltOffset = preset.tilt;
+          cam.zoomFactor = preset.zoom;
+        }
+        this.applyTourStateEvent({
+          cameraId: cam.id,
+          tourId: tour?.id ?? 'default',
+          active: true,
+          currentPresetId: step.presetId
+        });
+        stepIdx += 1;
+      };
+      runStep();
+      const dwellMs = Math.max(1500, (steps[0]?.dwellSecs ?? 3) * 1000);
+      this.mockPatrolTimers.set(cam.id, setInterval(runStep, dwellMs));
+      return;
+    }
+
+    this.ptzError = null;
+    try {
+      let targetTour = tourId
+        ? (cam.tours ?? []).find((t) => t.id === tourId)
+        : (cam.tours ?? [])[0];
+      if (!targetTour) {
+        if (cam.presets.length === 0) {
+          this.ptzError = 'Save at least one preset to run Patrol';
+          return;
+        }
+        targetTour =
+          (await this.saveTour(
+            'Patrol',
+            cam.presets.map((p) => ({
+              presetId: p.id,
+              dwellSecs: 8,
+              speed: Math.max(0.1, Math.min(1, this.ptzSpeed / 100))
+            }))
+          )) ?? undefined;
+      }
+      if (!targetTour) return;
+      await ptzTourStart(cam.id, targetTour.id);
+    } catch (err) {
+      this.ptzError = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  async stopPatrol(cameraId?: string): Promise<void> {
+    const camId = cameraId ?? this.activeCamera?.id;
+    if (!camId) return;
+    if (!this.runningInTauri) {
+      this.clearMockPatrol(camId);
+      return;
+    }
+    await ptzTourStop(camId).catch(() => {});
   }
 
   setIrMode(ir: IrMode) {

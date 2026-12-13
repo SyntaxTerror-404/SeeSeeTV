@@ -1,4 +1,4 @@
-import type { CameraProfileDto, TransportProtocol } from './ipc/types';
+import type { CameraProfileDto, PtzTourDto, TransportProtocol } from './ipc/types';
 
 export type CameraStatus =
   | 'live'
@@ -21,8 +21,9 @@ export type SceneKind = 'living' | 'porch' | 'garage' | 'backyard';
 
 export interface PtzPreset {
   id: string;
+  onvifToken?: string;
   name: string;
-  hotkey: number;
+  hotkey: number | null;
   pan: number;
   tilt: number;
   zoom: number;
@@ -52,6 +53,7 @@ export interface Camera {
   zoomFactor: number;
   activePresetId: string | null;
   presets: PtzPreset[];
+  tours?: PtzTourDto[];
   imaging: ImagingSettings;
   onvifPort?: number;
   xaddr?: string | null;
