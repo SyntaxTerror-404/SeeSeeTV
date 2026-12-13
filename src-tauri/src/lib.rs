@@ -2,13 +2,25 @@ pub mod commands;
 pub mod error;
 pub mod models;
 pub mod state;
+pub mod storage;
+
+use std::sync::Arc;
+use tauri::Manager;
 
 use state::AppState;
+use storage::{Database, KeyringCredentialStore};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .manage(AppState::new())
+        .setup(|app| {
+            let app_data_dir = app.path().app_data_dir()?;
+            let db_path = app_data_dir.join("seeseetv.db");
+            let db = Arc::new(Database::open(&db_path)?);
+            let credentials = Arc::new(KeyringCredentialStore::new());
+            app.manage(AppState::new(db, credentials));
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             commands::cameras::list_cameras,
             commands::cameras::save_camera,

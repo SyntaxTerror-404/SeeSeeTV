@@ -1,46 +1,223 @@
+use chrono::Utc;
 use tauri::State;
+use uuid::Uuid;
 
 use crate::error::AppError;
-use crate::models::{AppSettingDto, CameraRecordDto, SaveCameraInput};
+use crate::models::{
+    AppSettingDto, CameraProfileDto, CameraRecordDto, SaveCameraInput, TransportProtocol,
+};
 use crate::state::AppState;
+use crate::storage::{strip_url_credentials, CredentialStore, Database};
 
-#[tauri::command]
-pub async fn list_cameras(_state: State<'_, AppState>) -> Result<Vec<CameraRecordDto>, AppError> {
-    Ok(Vec::new())
-}
-
-#[tauri::command]
-pub async fn save_camera(
-    _state: State<'_, AppState>,
+pub fn save_camera_with_stores(
+    db: &Database,
+    credentials: &dyn CredentialStore,
     input: SaveCameraInput,
 ) -> Result<CameraRecordDto, AppError> {
     let name = input.name.trim();
     if name.is_empty() {
         return Err(AppError::Validation("Camera name is required".into()));
     }
-    Err(AppError::Storage(
-        "Storage backend is not initialized yet".into(),
-    ))
+    let ip = input.ip.trim();
+    if ip.is_empty() {
+        return Err(AppError::Validation("Camera host or IP is required".into()));
+    }
+
+    let id = input
+        .id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
+        .unwrap_or_else(|| Uuid::new_v4().to_string());
+
+    let existing = db.get_camera(&id)?;
+
+    let mut effective_username = input.username.unwrap_or_default().trim().to_string();
+    let mut effective_password = input.password.filter(|p| !p.is_empty());
+
+    let sanitized_rtsp = match input.rtsp_url.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(raw) => {
+            let clean = strip_url_credentials(raw)?;
+            if effective_username.is_empty() {
+                if let Some(u) = clean.username {
+                    effective_username = u;
+                }
+            }
+            if effective_password.is_none() {
+                effective_password = clean.password;
+            }
+            Some(clean.sanitized)
+        }
+        None => None,
+    };
+
+    let sanitized_xaddr = match input.xaddr.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(raw) => Some(strip_url_credentials(raw)?.sanitized),
+        None => None,
+    };
+
+    let mut sanitized_profiles: Vec<CameraProfileDto> = Vec::new();
+    for mut profile in input.profiles.unwrap_or_default() {
+        if !profile.rtsp_uri.trim().is_empty() {
+            let clean = strip_url_credentials(&profile.rtsp_uri)?;
+            if effective_username.is_empty() {
+                if let Some(u) = clean.username {
+                    effective_username = u;
+                }
+            }
+            if effective_password.is_none() {
+                effective_password = clean.password;
+            }
+            profile.rtsp_uri = clean.sanitized;
+        }
+        sanitized_profiles.push(profile);
+    }
+
+    let sort_order = match input.sort_order {
+        Some(order) => order,
+        None => existing
+            .as_ref()
+            .map(|c| c.sort_order)
+            .unwrap_or_else(|| db.list_cameras().map(|v| v.len() as i32).unwrap_or(0)),
+    };
+
+    let created_at = existing
+        .map(|c| c.created_at)
+        .unwrap_or_else(|| Utc::now().to_rfc3339());
+
+    let record = CameraRecordDto {
+        id: id.clone(),
+        name: name.to_string(),
+        ip: ip.to_string(),
+        onvif_port: input.onvif_port.unwrap_or(80),
+        xaddr: sanitized_xaddr,
+        rtsp_url: sanitized_rtsp,
+        username: effective_username,
+        transport: input.transport.unwrap_or(TransportProtocol::Tcp),
+        preferred_profile_token: input.preferred_profile_token,
+        substream_profile_token: input.substream_profile_token,
+        capabilities: input.capabilities.unwrap_or_default(),
+        profiles: sanitized_profiles,
+        sort_order,
+        created_at,
+    };
+
+    let saved = db.upsert_camera(&record)?;
+    if let Some(pw) = effective_password {
+        credentials.set_password(&saved.id, &pw)?;
+    }
+    Ok(saved)
 }
 
-#[tauri::command]
-pub async fn delete_camera(_state: State<'_, AppState>, _id: String) -> Result<(), AppError> {
+pub fn delete_camera_with_stores(
+    db: &Database,
+    credentials: &dyn CredentialStore,
+    id: &str,
+) -> Result<(), AppError> {
+    let trimmed = id.trim();
+    if trimmed.is_empty() {
+        return Err(AppError::Validation("Camera ID is required".into()));
+    }
+    db.delete_camera(trimmed)?;
+    credentials.delete_password(trimmed)?;
     Ok(())
 }
 
 #[tauri::command]
-pub async fn get_settings(_state: State<'_, AppState>) -> Result<Vec<AppSettingDto>, AppError> {
-    Ok(Vec::new())
+pub async fn list_cameras(state: State<'_, AppState>) -> Result<Vec<CameraRecordDto>, AppError> {
+    state.db.list_cameras()
+}
+
+#[tauri::command]
+pub async fn save_camera(
+    state: State<'_, AppState>,
+    input: SaveCameraInput,
+) -> Result<CameraRecordDto, AppError> {
+    save_camera_with_stores(&state.db, state.credentials.as_ref(), input)
+}
+
+#[tauri::command]
+pub async fn delete_camera(state: State<'_, AppState>, id: String) -> Result<(), AppError> {
+    delete_camera_with_stores(&state.db, state.credentials.as_ref(), &id)
+}
+
+#[tauri::command]
+pub async fn get_settings(state: State<'_, AppState>) -> Result<Vec<AppSettingDto>, AppError> {
+    state.db.list_settings()
 }
 
 #[tauri::command]
 pub async fn set_setting(
-    _state: State<'_, AppState>,
+    state: State<'_, AppState>,
     key: String,
-    _value: String,
+    value: String,
 ) -> Result<(), AppError> {
-    if key.trim().is_empty() {
+    let trimmed = key.trim();
+    if trimmed.is_empty() {
         return Err(AppError::Validation("Setting key is required".into()));
     }
-    Ok(())
+    state.db.set_setting(trimmed, &value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{delete_camera_with_stores, save_camera_with_stores};
+    use crate::models::{CameraProfileDto, SaveCameraInput, TransportProtocol};
+    use crate::storage::credentials::test_support::MemoryCredentialStore;
+    use crate::storage::{CredentialStore, Database};
+
+    #[test]
+    fn saves_sanitized_urls_to_db_and_password_only_to_credential_store() {
+        let db = Database::open_in_memory().unwrap();
+        let creds = MemoryCredentialStore::default();
+
+        let input = SaveCameraInput {
+            id: Some("cam-sec".into()),
+            name: "Driveway".into(),
+            ip: "192.168.1.90".into(),
+            onvif_port: Some(80),
+            xaddr: Some("http://admin:topsecret@192.168.1.90/onvif/device_service".into()),
+            rtsp_url: Some("rtsp://admin:topsecret@192.168.1.90:554/stream1".into()),
+            username: None,
+            password: None,
+            transport: Some(TransportProtocol::Tcp),
+            preferred_profile_token: Some("main".into()),
+            substream_profile_token: None,
+            capabilities: None,
+            profiles: Some(vec![CameraProfileDto {
+                token: "main".into(),
+                name: "Main".into(),
+                codec: "H264".into(),
+                width: 1920,
+                height: 1080,
+                fps: 30.0,
+                rtsp_uri: "rtsp://admin:topsecret@192.168.1.90:554/stream1".into(),
+            }]),
+            sort_order: Some(0),
+        };
+
+        let saved = save_camera_with_stores(&db, &creds, input).unwrap();
+        assert_eq!(saved.username, "admin");
+        assert_eq!(
+            saved.rtsp_url.as_deref(),
+            Some("rtsp://192.168.1.90:554/stream1")
+        );
+        assert_eq!(
+            saved.xaddr.as_deref(),
+            Some("http://192.168.1.90/onvif/device_service")
+        );
+        assert_eq!(
+            saved.profiles[0].rtsp_uri,
+            "rtsp://192.168.1.90:554/stream1"
+        );
+        assert_eq!(
+            creds.get_password("cam-sec").unwrap().as_deref(),
+            Some("topsecret")
+        );
+
+        delete_camera_with_stores(&db, &creds, "cam-sec").unwrap();
+        assert!(db.get_camera("cam-sec").unwrap().is_none());
+        assert_eq!(creds.get_password("cam-sec").unwrap(), None);
+    }
 }
