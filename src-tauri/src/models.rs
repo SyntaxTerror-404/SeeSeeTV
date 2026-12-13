@@ -34,6 +34,8 @@ pub struct CameraCapabilitiesDto {
     pub ptz_xaddr: Option<String>,
     pub imaging_xaddr: Option<String>,
     pub replay_xaddr: Option<String>,
+    #[serde(default)]
+    pub video_source_token: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -167,4 +169,66 @@ pub struct HevcUnsupportedEvent {
 pub struct AppSettingDto {
     pub key: String,
     pub value: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PtzPresetDto {
+    pub id: String,
+    pub camera_id: String,
+    pub onvif_token: String,
+    pub name: String,
+    pub hotkey: Option<u8>,
+    pub sort_order: i32,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavePtzPresetInput {
+    pub id: Option<String>,
+    pub camera_id: String,
+    pub onvif_token: Option<String>,
+    pub name: String,
+    pub hotkey: Option<u8>,
+    pub sort_order: Option<i32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PtzTourStepDto {
+    pub preset_id: String,
+    pub dwell_secs: u64,
+    #[serde(default = "default_tour_speed")]
+    pub speed: f32,
+}
+
+fn default_tour_speed() -> f32 {
+    0.6
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PtzTourDto {
+    pub id: String,
+    pub camera_id: String,
+    pub name: String,
+    pub steps: Vec<PtzTourStepDto>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavePtzTourInput {
+    pub id: Option<String>,
+    pub camera_id: String,
+    pub name: String,
+    pub steps: Vec<PtzTourStepDto>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PtzTourStateEvent {
+    pub camera_id: String,
+    pub tour_id: Option<String>,
+    pub active: bool,
+    pub current_preset_id: Option<String>,
 }

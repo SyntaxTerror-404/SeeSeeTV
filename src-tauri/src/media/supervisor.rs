@@ -202,10 +202,17 @@ impl MediaManager {
     }
 
     pub async fn switch_profile(&self, camera_id: &str, profile_token: &str) -> Result<(), AppError> {
+        let trimmed = profile_token.trim();
+        if trimmed.is_empty() {
+            return Err(AppError::Validation("Profile token is required".into()));
+        }
         let mut sup_map = self.supervisors.lock().await;
         if let Some(sup) = sup_map.get_mut(camera_id) {
-            sup.active_profile_token = profile_token.to_string();
-            let _ = sup.profile_tx.send(profile_token.to_string());
+            if sup.active_profile_token == trimmed {
+                return Ok(());
+            }
+            sup.active_profile_token = trimmed.to_string();
+            let _ = sup.profile_tx.send(trimmed.to_string());
         }
         Ok(())
     }
@@ -596,5 +603,38 @@ mod tests {
             false,
         )
         .is_none());
+    }
+
+    #[test]
+    fn resolve_profile_selects_requested_main_or_substream_with_fallback() {
+        use super::MediaManager;
+        use crate::models::{CameraCapabilitiesDto, CameraRecordDto, TransportProtocol};
+
+        let camera = CameraRecordDto {
+            id: "cam-1".into(),
+            name: "Cam".into(),
+            ip: "192.168.1.50".into(),
+            onvif_port: 80,
+            xaddr: None,
+            rtsp_url: None,
+            username: String::new(),
+            transport: TransportProtocol::Tcp,
+            preferred_profile_token: Some("main".into()),
+            substream_profile_token: Some("sub".into()),
+            capabilities: CameraCapabilitiesDto::default(),
+            profiles: vec![
+                profile("main", "H264", 1920, 1080),
+                profile("sub", "H264", 640, 360),
+            ],
+            sort_order: 0,
+            created_at: "2026-12-13T00:00:00Z".into(),
+        };
+
+        let (tok, uri) = MediaManager::resolve_profile(&camera, Some("sub")).unwrap();
+        assert_eq!(tok, "sub");
+        assert_eq!(uri, "rtsp://192.168.1.50/sub");
+
+        let (tok, _) = MediaManager::resolve_profile(&camera, Some("missing")).unwrap();
+        assert_eq!(tok, "main");
     }
 }

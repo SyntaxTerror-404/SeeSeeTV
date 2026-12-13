@@ -27,6 +27,7 @@ pub fn run() {
             commands::cameras::list_cameras,
             commands::cameras::save_camera,
             commands::cameras::delete_camera,
+            commands::cameras::reorder_cameras,
             commands::cameras::get_settings,
             commands::cameras::set_setting,
             commands::discovery::discover_onvif_cameras,
@@ -35,6 +36,17 @@ pub fn run() {
             commands::stream::stream_stop,
             commands::stream::stream_switch_profile,
             commands::stream::set_host_hevc_support,
+            commands::ptz::ptz_move,
+            commands::ptz::ptz_stop,
+            commands::ptz::ptz_list_presets,
+            commands::ptz::ptz_save_preset,
+            commands::ptz::ptz_goto_preset,
+            commands::ptz::ptz_remove_preset,
+            commands::ptz::ptz_list_tours,
+            commands::ptz::ptz_save_tour,
+            commands::ptz::ptz_delete_tour,
+            commands::ptz::ptz_tour_start,
+            commands::ptz::ptz_tour_stop,
         ])
         .build(tauri::generate_context!())
         .expect("error while building SeeSeeTV");
@@ -42,7 +54,10 @@ pub fn run() {
     app.run(|app_handle, event| {
         if let RunEvent::Exit = event {
             let state = app_handle.state::<AppState>();
-            tauri::async_runtime::block_on(state.media.shutdown_all());
+            tauri::async_runtime::block_on(async {
+                state.ptz.shutdown_all().await;
+                state.media.shutdown_all().await;
+            });
         }
     });
 }

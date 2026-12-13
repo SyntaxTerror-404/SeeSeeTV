@@ -37,3 +37,6 @@ retina = "0.4"
 str0m = { version = "0.24", default-features = false, features = ["rust-crypto"] }
 futures-util = "0.3"
 bytes = "1"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["test-util"] }

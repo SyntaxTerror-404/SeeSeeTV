@@ -2,22 +2,129 @@ pub mod auth;
 pub mod device;
 pub mod discovery;
 pub mod media;
+pub mod ptz;
 pub mod soap;
 
+use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::Duration as StdDuration;
 
 use chrono::{Duration, Utc};
 use retina::client::{Credentials, Session, SessionOptions};
 use retina::codec::ParametersRef;
+use tokio::sync::Mutex;
 use url::Url;
 
 use crate::error::AppError;
 use crate::models::{
-    CameraCapabilitiesDto, CameraProfileDto, ProbeCameraInput, ProbeCameraResult,
+    CameraCapabilitiesDto, CameraProfileDto, CameraRecordDto, ProbeCameraInput, ProbeCameraResult,
 };
-use crate::storage::strip_url_credentials;
+use crate::storage::{strip_url_credentials, CredentialStore, Database};
 
 pub use discovery::discover_onvif_cameras;
+
+#[derive(Debug, Clone)]
+pub struct PtzTarget {
+    pub xaddr: String,
+    pub auth: Option<String>,
+    pub profile_token: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct DeviceTarget {
+    pub xaddr: String,
+    pub auth: Option<String>,
+}
+
+pub struct OnvifClientContext {
+    pub db: Arc<Database>,
+    pub credentials: Arc<dyn CredentialStore>,
+    pub soap: soap::SoapClient,
+    clock_offsets: Mutex<HashMap<String, Duration>>,
+}
+
+impl OnvifClientContext {
+    pub fn new(db: Arc<Database>, credentials: Arc<dyn CredentialStore>) -> Self {
+        Self {
+            db,
+            credentials,
+            soap: soap::SoapClient::new(),
+            clock_offsets: Mutex::new(HashMap::new()),
+        }
+    }
+
+    pub fn get_camera(&self, camera_id: &str) -> Result<CameraRecordDto, AppError> {
+        self.db
+            .get_camera(camera_id)?
+            .ok_or_else(|| AppError::NotFound(format!("Camera {camera_id} not found")))
+    }
+
+    pub async fn invalidate_clock_offset(&self, camera_id: &str) {
+        self.clock_offsets.lock().await.remove(camera_id);
+    }
+
+    pub async fn auth_header_for_camera(
+        &self,
+        camera: &CameraRecordDto,
+    ) -> Result<Option<String>, AppError> {
+        let password = self.credentials.get_password(&camera.id)?.unwrap_or_default();
+        let username = camera.username.trim();
+        if username.is_empty() && password.is_empty() {
+            return Ok(None);
+        }
+
+        let cached_offset = *self.clock_offsets.lock().await.get(&camera.id).unwrap_or(&Duration::zero());
+        let has_cached = self.clock_offsets.lock().await.contains_key(&camera.id);
+        let offset = if has_cached {
+            cached_offset
+        } else if let Some(ref device_xaddr) = camera.xaddr {
+            let computed = match device::get_system_date_and_time(&self.soap, device_xaddr).await {
+                Ok(cam_utc) => auth::compute_clock_offset(cam_utc, Utc::now()),
+                Err(_) => Duration::zero(),
+            };
+            self.clock_offsets
+                .lock()
+                .await
+                .insert(camera.id.clone(), computed);
+            computed
+        } else {
+            Duration::zero()
+        };
+
+        Ok(Some(auth::build_wsse_header(username, &password, offset)))
+    }
+
+    pub async fn resolve_device_target(&self, camera_id: &str) -> Result<DeviceTarget, AppError> {
+        let camera = self.get_camera(camera_id)?;
+        let xaddr = camera
+            .xaddr
+            .clone()
+            .ok_or_else(|| AppError::Onvif("Camera does not have an ONVIF device URL".into()))?;
+        let auth = self.auth_header_for_camera(&camera).await?;
+        Ok(DeviceTarget { xaddr, auth })
+    }
+
+    pub async fn resolve_ptz_target(&self, camera_id: &str) -> Result<PtzTarget, AppError> {
+        let camera = self.get_camera(camera_id)?;
+        let xaddr = camera
+            .capabilities
+            .ptz_xaddr
+            .clone()
+            .or_else(|| camera.xaddr.clone())
+            .ok_or_else(|| AppError::Onvif("Camera does not advertise an ONVIF PTZ service".into()))?;
+        let profile_token = camera
+            .preferred_profile_token
+            .clone()
+            .or_else(|| camera.profiles.first().map(|p| p.token.clone()))
+            .ok_or_else(|| AppError::Onvif("Camera has no ONVIF media profile for PTZ".into()))?;
+        let auth = self.auth_header_for_camera(&camera).await?;
+        Ok(PtzTarget {
+            xaddr,
+            auth,
+            profile_token,
+        })
+    }
+}
 
 fn build_xaddr_from_target(target: &str, port: u16) -> Result<(String, String, u16), AppError> {
     let trimmed = target.trim();
@@ -157,6 +264,7 @@ async fn probe_direct_rtsp(
             ptz_xaddr: None,
             imaging_xaddr: None,
             replay_xaddr: None,
+            video_source_token: None,
         },
         profiles: vec![profile],
         preferred_profile_token: Some("direct".into()),
@@ -253,6 +361,7 @@ pub async fn probe_camera(input: ProbeCameraInput) -> Result<ProbeCameraResult, 
             ptz_xaddr: endpoints.ptz_xaddr,
             imaging_xaddr: endpoints.imaging_xaddr,
             replay_xaddr: endpoints.replay_xaddr,
+            video_source_token: None,
         },
         profiles: parsed_profiles.profiles,
         preferred_profile_token: preferred,

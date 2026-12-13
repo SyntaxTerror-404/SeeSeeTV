@@ -148,6 +148,14 @@ pub async fn delete_camera(
 }
 
 #[tauri::command]
+pub async fn reorder_cameras(
+    state: State<'_, AppState>,
+    ordered_ids: Vec<String>,
+) -> Result<(), AppError> {
+    state.db.reorder_cameras(&ordered_ids)
+}
+
+#[tauri::command]
 pub async fn get_settings(state: State<'_, AppState>) -> Result<Vec<AppSettingDto>, AppError> {
     state.db.list_settings()
 }

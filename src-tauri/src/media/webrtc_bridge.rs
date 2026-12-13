@@ -130,6 +130,20 @@ pub fn advance_monotonic_90khz_ts(
     (Some(current_raw), accum.saturating_add(step))
 }
 
+pub fn update_dimensions_needs_keyframe(
+    last_dimensions: &mut Option<(u32, u32)>,
+    width: u32,
+    height: u32,
+) -> bool {
+    if width == 0 || height == 0 {
+        return false;
+    }
+    let next = (width, height);
+    let changed = matches!(*last_dimensions, Some(prev) if prev != next);
+    *last_dimensions = Some(next);
+    changed
+}
+
 async fn run_peer_loop(
     mut rtc: Rtc,
     socket: UdpSocket,
@@ -142,6 +156,7 @@ async fn run_peer_loop(
     let mut video_mid: Option<Mid> = None;
     let mut connected = false;
     let mut awaiting_keyframe = true;
+    let mut last_dimensions: Option<(u32, u32)> = None;
     let mut prev_raw_ts: Option<u64> = None;
     let mut accum_ts_90khz: u64 = 0;
 
@@ -190,6 +205,9 @@ async fn run_peer_loop(
                         if au.codec != VideoCodec::H264 || !connected {
                             awaiting_keyframe = true;
                             continue;
+                        }
+                        if update_dimensions_needs_keyframe(&mut last_dimensions, au.width, au.height) {
+                            awaiting_keyframe = true;
                         }
                         if awaiting_keyframe {
                             if !au.is_keyframe {
@@ -285,5 +303,23 @@ a=fmtp:97 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42001f
         // Large backward jump (e.g. profile switch to new substream RTP clock)
         let (_prev, ts) = advance_monotonic_90khz_ts(prev, ts, 500_000_000);
         assert_eq!(ts, 9_000);
+    }
+
+    #[test]
+    fn dimension_change_requires_keyframe_resync() {
+        use super::update_dimensions_needs_keyframe;
+
+        let mut last = None;
+        // First non-zero frame initializes dimensions without forcing extra resync
+        assert!(!update_dimensions_needs_keyframe(&mut last, 1920, 1080));
+        assert_eq!(last, Some((1920, 1080)));
+        // Same dimensions keep normal flow
+        assert!(!update_dimensions_needs_keyframe(&mut last, 1920, 1080));
+        // Switching to substream resolution triggers keyframe resync
+        assert!(update_dimensions_needs_keyframe(&mut last, 640, 360));
+        assert_eq!(last, Some((640, 360)));
+        // Zero dimensions do not clobber known dimensions
+        assert!(!update_dimensions_needs_keyframe(&mut last, 0, 0));
+        assert_eq!(last, Some((640, 360)));
     }
 }
