@@ -1,0 +1,2964 @@
+<!DOCTYPE html>
+<html lang="en" data-style="studio" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SeeSeeTV — Visual Direction Options</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Geist+Mono:wght@400;500&family=Geist:wght@400;500;600&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --font-ui: 'Figtree', 'Segoe UI Variable', -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+      --page-bg: #0c0b0a;
+      --page-surface: #151412;
+      --page-border: rgba(255, 248, 238, 0.08);
+      --page-ink: #f5f2ec;
+      --page-ink-2: #aba59c;
+
+      --stage: #11100F;
+      --shell: #171614;
+      --surface: #211F1D;
+      --hover: #2A2724;
+      --border: rgba(255, 248, 238, 0.085);
+      --border-strong: rgba(255, 248, 238, 0.16);
+      --ink: #F5F2EC;
+      --ink-2: #ABA59C;
+      --ink-3: #857F77;
+      --accent: #E59A34;
+      --accent-ink: #171614;
+      --accent-soft: rgba(229, 154, 52, 0.14);
+      --hud-bg: rgba(23, 22, 20, 0.84);
+      --hud-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+      --win-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+      --bevel: inset 0 1px 0 rgba(255, 248, 238, 0.04);
+
+      --live: #4ADE80;
+      --warn: #F59E0B;
+      --rec: #EF4444;
+      --offline: #857F77;
+
+      --r-ctrl: 8px;
+      --r-panel: 10px;
+      --r-hud: 12px;
+      --r-stage: 6px;
+      --r-key: 5px;
+      --stage-pad: 6px;
+      --font-features: "cv01" 1;
+      --t-speed: 180ms;
+    }
+
+    /* ============================================================
+       DIRECTION TOKENS — APPLIED TO BOTH ROOT & SCOPED PREVIEW CARDS
+       ============================================================ */
+    [data-style="noir"][data-theme="dark"] {
+      --font-ui: 'Geist', 'Segoe UI Variable', system-ui, sans-serif;
+      --font-mono: 'Geist Mono', ui-monospace, monospace;
+      --page-bg: #030303;
+      --page-surface: #0a0a0a;
+      --page-border: rgba(255, 255, 255, 0.1);
+      --page-ink: #ffffff;
+      --page-ink-2: #9a9aa0;
+
+      --stage: #000000;
+      --shell: #080808;
+      --surface: #111111;
+      --hover: #1B1B1B;
+      --border: rgba(255, 255, 255, 0.10);
+      --border-strong: rgba(255, 255, 255, 0.22);
+      --ink: #FFFFFF;
+      --ink-2: #9A9AA0;
+      --ink-3: #83838B;
+      --accent: #FFFFFF;
+      --accent-ink: #000000;
+      --accent-soft: rgba(255, 255, 255, 0.12);
+      --hud-bg: rgba(8, 8, 8, 0.84);
+      --hud-shadow: 0 10px 28px rgba(0, 0, 0, 0.65);
+      --win-shadow: 0 24px 64px rgba(0, 0, 0, 0.8);
+      --bevel: none;
+
+      --live: #30D158;
+      --warn: #FF9F0A;
+      --rec: #FF3B30;
+      --offline: #83838B;
+
+      --r-ctrl: 2px;
+      --r-panel: 3px;
+      --r-hud: 4px;
+      --r-stage: 0px;
+      --r-key: 2px;
+      --stage-pad: 0px;
+      --font-features: normal;
+    }
+
+    [data-style="noir"][data-theme="light"] {
+      --font-ui: 'Geist', 'Segoe UI Variable', system-ui, sans-serif;
+      --font-mono: 'Geist Mono', ui-monospace, monospace;
+      --page-bg: #EAEAEF;
+      --page-surface: #FFFFFF;
+      --page-border: #D4D4D8;
+      --page-ink: #09090B;
+      --page-ink-2: #52525B;
+
+      --stage: #F4F4F5;
+      --shell: #FAFAFA;
+      --surface: #FFFFFF;
+      --hover: #EFEFF2;
+      --border: #E4E4E7;
+      --border-strong: #C4C4CC;
+      --ink: #09090B;
+      --ink-2: #52525B;
+      --ink-3: #6D6D76;
+      --accent: #09090B;
+      --accent-ink: #FFFFFF;
+      --accent-soft: rgba(9, 9, 11, 0.08);
+      --hud-bg: rgba(250, 250, 250, 0.88);
+      --hud-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+      --win-shadow: 0 20px 56px rgba(9, 9, 11, 0.14);
+      --bevel: none;
+
+      --live: #15803D;
+      --warn: #B45309;
+      --rec: #DC2626;
+      --offline: #6D6D76;
+
+      --r-ctrl: 2px;
+      --r-panel: 3px;
+      --r-hud: 4px;
+      --r-stage: 0px;
+      --r-key: 2px;
+      --stage-pad: 0px;
+      --font-features: normal;
+    }
+
+    [data-style="charcoal"][data-theme="dark"] {
+      --font-ui: 'Inter', 'Segoe UI Variable', system-ui, sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+      --page-bg: #090A0D;
+      --page-surface: #141519;
+      --page-border: rgba(255, 255, 255, 0.08);
+      --page-ink: #F4F5F7;
+      --page-ink-2: #9BA1AE;
+
+      --stage: #0E0F12;
+      --shell: #141519;
+      --surface: #1B1D22;
+      --hover: #23262D;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.15);
+      --ink: #F4F5F7;
+      --ink-2: #9BA1AE;
+      --ink-3: #808796;
+      --accent: #5E6AD2;
+      --accent-ink: #FFFFFF;
+      --accent-soft: rgba(94, 106, 210, 0.16);
+      --hud-bg: rgba(20, 21, 25, 0.84);
+      --hud-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+      --win-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
+      --bevel: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+
+      --live: #34D399;
+      --warn: #FBBF24;
+      --rec: #F43F5E;
+      --offline: #808796;
+
+      --r-ctrl: 6px;
+      --r-panel: 8px;
+      --r-hud: 10px;
+      --r-stage: 4px;
+      --r-key: 4px;
+      --stage-pad: 4px;
+      --font-features: "cv02" 1, "cv03" 1, "cv04" 1, "cv11" 1;
+    }
+
+    [data-style="charcoal"][data-theme="light"] {
+      --font-ui: 'Inter', 'Segoe UI Variable', system-ui, sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+      --page-bg: #E2E5EC;
+      --page-surface: #FFFFFF;
+      --page-border: #D5D9E2;
+      --page-ink: #111318;
+      --page-ink-2: #5A6070;
+
+      --stage: #EBEDF2;
+      --shell: #F5F6F8;
+      --surface: #FFFFFF;
+      --hover: #ECEEF3;
+      --border: #E2E5EC;
+      --border-strong: #CBD0DB;
+      --ink: #111318;
+      --ink-2: #5A6070;
+      --ink-3: #687082;
+      --accent: #4F5BD5;
+      --accent-ink: #FFFFFF;
+      --accent-soft: rgba(79, 91, 213, 0.12);
+      --hud-bg: rgba(255, 255, 255, 0.88);
+      --hud-shadow: 0 10px 28px rgba(17, 19, 24, 0.12);
+      --win-shadow: 0 20px 56px rgba(17, 19, 24, 0.14);
+      --bevel: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+
+      --live: #059669;
+      --warn: #B45309;
+      --rec: #E11D48;
+      --offline: #687082;
+
+      --r-ctrl: 6px;
+      --r-panel: 8px;
+      --r-hud: 10px;
+      --r-stage: 4px;
+      --r-key: 4px;
+      --stage-pad: 4px;
+      --font-features: "cv02" 1, "cv03" 1, "cv04" 1, "cv11" 1;
+    }
+
+    [data-style="studio"][data-theme="dark"] {
+      --font-ui: 'Figtree', 'Segoe UI Variable', -apple-system, sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+      --page-bg: #0C0B0A;
+      --page-surface: #171614;
+      --page-border: rgba(255, 248, 238, 0.085);
+      --page-ink: #F5F2EC;
+      --page-ink-2: #ABA59C;
+
+      --stage: #11100F;
+      --shell: #171614;
+      --surface: #211F1D;
+      --hover: #2A2724;
+      --border: rgba(255, 248, 238, 0.085);
+      --border-strong: rgba(255, 248, 238, 0.16);
+      --ink: #F5F2EC;
+      --ink-2: #ABA59C;
+      --ink-3: #8C857C;
+      --accent: #E59A34;
+      --accent-ink: #171614;
+      --accent-soft: rgba(229, 154, 52, 0.15);
+      --hud-bg: rgba(23, 22, 20, 0.84);
+      --hud-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+      --win-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+      --bevel: inset 0 1px 0 rgba(255, 248, 238, 0.04);
+
+      --live: #4ADE80;
+      --warn: #F59E0B;
+      --rec: #EF4444;
+      --offline: #8C857C;
+
+      --r-ctrl: 8px;
+      --r-panel: 10px;
+      --r-hud: 12px;
+      --r-stage: 6px;
+      --r-key: 5px;
+      --stage-pad: 6px;
+      --font-features: normal;
+    }
+
+    [data-style="studio"][data-theme="light"] {
+      --font-ui: 'Figtree', 'Segoe UI Variable', -apple-system, sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+      --page-bg: #E4DFD5;
+      --page-surface: #FFFFFF;
+      --page-border: #D8D1C5;
+      --page-ink: #1C1917;
+      --page-ink-2: #645E57;
+
+      --stage: #ECE8E0;
+      --shell: #F4F1EC;
+      --surface: #FFFFFF;
+      --hover: #EAE5DC;
+      --border: #E2DCD2;
+      --border-strong: #CEC6B8;
+      --ink: #1C1917;
+      --ink-2: #645E57;
+      --ink-3: #787168;
+      --accent: #B86E0B;
+      --accent-ink: #FFFFFF;
+      --accent-soft: rgba(184, 110, 11, 0.12);
+      --hud-bg: rgba(255, 255, 255, 0.88);
+      --hud-shadow: 0 10px 28px rgba(28, 25, 23, 0.11);
+      --win-shadow: 0 20px 56px rgba(28, 25, 23, 0.13);
+      --bevel: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+
+      --live: #15803D;
+      --warn: #B45309;
+      --rec: #DC2626;
+      --offline: #787168;
+
+      --r-ctrl: 8px;
+      --r-panel: 10px;
+      --r-hud: 12px;
+      --r-stage: 6px;
+      --r-key: 5px;
+      --stage-pad: 6px;
+      --font-features: normal;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    ::selection {
+      background: var(--accent);
+      color: var(--accent-ink);
+    }
+
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: var(--border-strong) transparent;
+    }
+
+    *::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+
+    *::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    *::-webkit-scrollbar-thumb {
+      background: var(--border-strong);
+      border-radius: 99px;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--page-bg);
+      color: var(--page-ink);
+      font-family: var(--font-ui);
+      font-feature-settings: var(--font-features);
+      -webkit-font-smoothing: antialiased;
+      min-height: 100vh;
+      transition: background var(--t-speed) ease, color var(--t-speed) ease;
+    }
+
+    button, input {
+      font-family: inherit;
+      font-feature-settings: inherit;
+      color: inherit;
+    }
+
+    button {
+      background: none;
+      border: none;
+      padding: 0;
+      cursor: pointer;
+    }
+
+    button:focus-visible,
+    input:focus-visible,
+    [tabindex]:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .svg-icon {
+      width: 15px;
+      height: 15px;
+      flex-shrink: 0;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.5;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .svg-icon-sm {
+      width: 13px;
+      height: 13px;
+    }
+
+    /* ============================================================
+       STUDIO TOP BAR
+       ============================================================ */
+    .studio-bar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: var(--shell);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .studio-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 14px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+
+    .studio-tabs {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r-panel);
+      padding: 3px;
+    }
+
+    .style-tab {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      border-radius: var(--r-ctrl);
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--ink-2);
+      transition: background var(--t-speed) ease, color var(--t-speed) ease;
+    }
+
+    .style-tab:hover {
+      color: var(--ink);
+      background: var(--hover);
+    }
+
+    .style-tab.active {
+      background: var(--accent);
+      color: var(--accent-ink);
+    }
+
+    .tab-badge {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 1px 6px;
+      border-radius: 99px;
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .style-tab.active .tab-badge {
+      background: rgba(0, 0, 0, 0.22);
+      color: var(--accent-ink);
+    }
+
+    [data-style="noir"][data-theme="light"] .style-tab.active .tab-badge {
+      background: rgba(255, 255, 255, 0.2);
+    }
+
+    .studio-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .seg-group {
+      display: inline-flex;
+      align-items: center;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r-panel);
+      padding: 2px;
+      gap: 2px;
+    }
+
+    .seg-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: var(--r-ctrl);
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ink-2);
+      transition: background var(--t-speed) ease, color var(--t-speed) ease;
+    }
+
+    .seg-btn:hover {
+      color: var(--ink);
+    }
+
+    .seg-btn.active {
+      background: var(--hover);
+      color: var(--ink);
+      box-shadow: var(--bevel);
+    }
+
+    /* ============================================================
+       MAIN WORKSPACE CONTAINER
+       ============================================================ */
+    .workspace {
+      max-width: 1260px;
+      margin: 0 auto;
+      padding: 20px;
+    }
+
+    .workspace.compare-active {
+      max-width: 1560px;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    /* ============================================================
+       SEESEETV DESKTOP WINDOW SHELL
+       ============================================================ */
+    .app-window {
+      background: var(--shell);
+      color: var(--ink);
+      font-family: var(--font-ui);
+      font-feature-settings: var(--font-features);
+      border: 1px solid var(--border-strong);
+      border-radius: calc(var(--r-panel) + 2px);
+      box-shadow: var(--win-shadow);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      user-select: none;
+    }
+
+    /* Custom Windows 11 Frameless Titlebar */
+    .titlebar {
+      min-height: 42px;
+      background: var(--shell);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 10px 8px 14px;
+      flex-shrink: 0;
+    }
+
+    .titlebar-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .app-mark {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+
+    .cam-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 3px 9px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r-ctrl);
+      font-size: 12px;
+      font-weight: 500;
+    }
+
+    .status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 99px;
+      flex-shrink: 0;
+      background: var(--live);
+    }
+
+    .status-dot.warn {
+      background: var(--warn);
+    }
+
+    .status-dot.offline {
+      background: var(--offline);
+    }
+
+    .res-badge {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--ink-2);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .titlebar-center {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .mode-switch {
+      display: inline-flex;
+      align-items: center;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r-ctrl);
+      padding: 4px;
+      gap: 2px;
+    }
+
+    .mode-btn {
+      padding: 4px 10px;
+      border-radius: calc(var(--r-ctrl) - 2px);
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ink-2);
+      transition: background var(--t-speed) ease, color var(--t-speed) ease;
+    }
+
+    .mode-btn.active {
+      background: var(--accent);
+      color: var(--accent-ink);
+    }
+
+    .titlebar-right {
+      display: flex;
+      align-items: center;
+      height: 100%;
+    }
+
+    .tb-tools {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding-right: 8px;
+    }
+
+    .tb-icon-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 26px;
+      padding: 0 8px;
+      border-radius: var(--r-ctrl);
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ink-2);
+      transition: background var(--t-speed) ease, color var(--t-speed) ease;
+    }
+
+    .tb-icon-btn:hover {
+      background: var(--hover);
+      color: var(--ink);
+    }
+
+    .tb-icon-btn.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    [data-style="noir"] .tb-icon-btn.active {
+      background: var(--accent);
+      color: var(--accent-ink);
+    }
+
+    .win-controls {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+    }
+
+    .win-btn {
+      width: 34px;
+      height: 26px;
+      border-radius: var(--r-ctrl);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--ink-2);
+      transition: background var(--t-speed) ease, color var(--t-speed) ease;
+    }
+
+    .win-btn:hover {
+      background: var(--hover);
+      color: var(--ink);
+    }
+
+    .win-btn.close:hover {
+      background: #C42B1C;
+      color: #FFFFFF;
+    }
+
+    /* Main Split Body */
+    .app-body {
+      display: flex;
+      height: 556px;
+      min-height: 0;
+      background: var(--stage);
+    }
+
+    /* Left Sidebar */
+    .sidebar {
+      width: 212px;
+      flex-shrink: 0;
+      background: var(--shell);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 10px 8px;
+      transition: width var(--t-speed) ease;
+    }
+
+    .sidebar.collapsed {
+      width: 54px;
+      padding: 10px 6px;
+    }
+
+    .sidebar.collapsed .hide-collapsed {
+      display: none;
+    }
+
+    .sidebar-section {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .section-label {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--ink-3);
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      padding: 4px 8px;
+    }
+
+    .cam-list {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .cam-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      width: 100%;
+      padding: 7px 8px;
+      border-radius: var(--r-ctrl);
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--ink-2);
+      text-align: left;
+      transition: background var(--t-speed) ease, color var(--t-speed) ease;
+    }
+
+    .sidebar.collapsed .cam-item {
+      justify-content: center;
+      padding: 8px;
+    }
+
+    .cam-item:hover {
+      background: var(--hover);
+      color: var(--ink);
+    }
+
+    .cam-item.active {
+      background: var(--surface);
+      color: var(--ink);
+      box-shadow: var(--bevel);
+      border: 1px solid var(--border);
+      padding: 6px 7px;
+    }
+
+    [data-style="noir"] .cam-item.active {
+      background: var(--accent);
+      color: var(--accent-ink);
+      border-color: var(--accent);
+    }
+
+    .cam-item-main {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .cam-name {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .cam-meta {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--ink-3);
+      font-variant-numeric: tabular-nums;
+      flex-shrink: 0;
+    }
+
+    [data-style="noir"] .cam-item.active .cam-meta {
+      color: var(--accent-ink);
+      opacity: 0.72;
+    }
+
+    .add-btn {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 8px;
+      margin-top: 4px;
+      border-radius: var(--r-ctrl);
+      border: 1px dashed var(--border-strong);
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ink-2);
+      transition: background var(--t-speed) ease, color var(--t-speed) ease, border-color var(--t-speed) ease;
+    }
+
+    .sidebar.collapsed .add-btn {
+      justify-content: center;
+      padding: 7px;
+    }
+
+    .add-btn:hover {
+      background: var(--hover);
+      color: var(--ink);
+      border-color: var(--accent);
+    }
+
+    .sidebar-footer {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding-top: 8px;
+      border-top: 1px solid var(--border);
+    }
+
+    .layout-pills {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 4px;
+    }
+
+    .sidebar.collapsed .layout-pills {
+      grid-template-columns: 1fr;
+    }
+
+    .layout-btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 6px;
+      border-radius: var(--r-ctrl);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ink-2);
+    }
+
+    .layout-btn:hover {
+      background: var(--hover);
+      color: var(--ink);
+    }
+
+    .layout-btn.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    [data-style="noir"] .layout-btn.active {
+      background: var(--accent);
+      color: var(--accent-ink);
+    }
+
+    .settings-btn {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 8px;
+      border-radius: var(--r-ctrl);
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--ink-2);
+    }
+
+    .sidebar.collapsed .settings-btn {
+      justify-content: center;
+    }
+
+    .settings-btn:hover {
+      background: var(--hover);
+      color: var(--ink);
+    }
+
+    /* Video Stage */
+    .stage-wrap {
+      flex: 1;
+      min-width: 0;
+      padding: var(--stage-pad);
+      background: var(--stage);
+      display: flex;
+      flex-direction: column;
+      position: relative;
+    }
+
+    .video-stage {
+      flex: 1;
+      min-height: 0;
+      position: relative;
+      background: #050506;
+      border-radius: var(--r-stage);
+      overflow: hidden;
+      display: grid;
+      gap: 2px;
+    }
+
+    .video-stage.grid-2x2 {
+      grid-template-columns: 1fr 1fr;
+      grid-template-rows: 1fr 1fr;
+    }
+
+    .video-tile {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #060608;
+      cursor: pointer;
+    }
+
+    .video-stage.grid-2x2 .video-tile.selected-tile {
+      outline: 2px solid var(--accent);
+      outline-offset: -2px;
+    }
+
+    .tile-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .tile-osd {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      right: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      pointer-events: none;
+    }
+
+    .osd-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 4px 9px;
+      border-radius: var(--r-ctrl);
+      background: rgba(8, 8, 10, 0.72);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      color: #F5F5F7;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .rec-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 9px;
+      border-radius: var(--r-ctrl);
+      background: rgba(220, 38, 38, 0.9);
+      color: #FFFFFF;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .pulse-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 99px;
+      background: currentColor;
+    }
+
+    .tile-offline-overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      background: rgba(10, 10, 12, 0.78);
+      color: #E4E4E7;
+      font-size: 13px;
+      font-weight: 500;
+    }
+
+    .reconnect-btn {
+      padding: 6px 12px;
+      border-radius: var(--r-ctrl);
+      background: var(--accent);
+      color: var(--accent-ink);
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    /* Translucent Hover HUD */
+    .stage-hud {
+      position: absolute;
+      bottom: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 5px;
+      background: var(--hud-bg);
+      backdrop-filter: blur(14px);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--r-hud);
+      box-shadow: var(--hud-shadow);
+      z-index: 10;
+      transition: opacity var(--t-speed) ease, transform var(--t-speed) ease;
+    }
+
+    .hud-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 30px;
+      padding: 0 9px;
+      border-radius: var(--r-ctrl);
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ink-2);
+      transition: background var(--t-speed) ease, color var(--t-speed) ease;
+    }
+
+    .hud-btn:hover {
+      background: var(--hover);
+      color: var(--ink);
+    }
+
+    .hud-btn.active {
+      background: var(--accent);
+      color: var(--accent-ink);
+    }
+
+    .hud-btn.live-mic {
+      background: var(--rec);
+      color: #FFFFFF;
+    }
+
+    .hud-btn.recording {
+      background: var(--rec);
+      color: #FFFFFF;
+    }
+
+    .hud-sep {
+      width: 1px;
+      height: 18px;
+      background: var(--border);
+      margin: 0 2px;
+    }
+
+    .hud-pill {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 500;
+      padding: 0 8px;
+      height: 26px;
+      border-radius: var(--r-ctrl);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--ink);
+    }
+
+    /* Snapshot Toast */
+    .snap-toast {
+      position: absolute;
+      top: 48px;
+      right: 14px;
+      z-index: 15;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 10px;
+      background: var(--hud-bg);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--r-panel);
+      box-shadow: var(--hud-shadow);
+      font-size: 12px;
+      color: var(--ink);
+    }
+
+    .toast-action {
+      padding: 3px 8px;
+      border-radius: var(--r-ctrl);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--ink);
+    }
+
+    .toast-action:hover {
+      background: var(--hover);
+    }
+
+    /* Always-on-Top PiP Preview */
+    .pip-floating {
+      position: absolute;
+      right: 14px;
+      bottom: 62px;
+      width: 240px;
+      aspect-ratio: 16 / 9;
+      background: #070709;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--r-panel);
+      box-shadow: var(--hud-shadow);
+      overflow: hidden;
+      z-index: 20;
+    }
+
+    .pip-bar {
+      position: absolute;
+      top: 6px;
+      left: 6px;
+      right: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      pointer-events: none;
+    }
+
+    .pip-bar button {
+      pointer-events: auto;
+      width: 22px;
+      height: 22px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: var(--r-ctrl);
+      background: rgba(8, 8, 10, 0.72);
+      color: #FFFFFF;
+    }
+
+    /* Right Inspector Drawer */
+    .inspector {
+      width: 248px;
+      flex-shrink: 0;
+      background: var(--shell);
+      border-left: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      padding: 10px;
+      gap: 12px;
+      overflow-y: auto;
+    }
+
+    .inspector-tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 2px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r-ctrl);
+      padding: 2px;
+    }
+
+    .insp-tab {
+      padding: 5px 8px;
+      border-radius: calc(var(--r-ctrl) - 2px);
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ink-2);
+    }
+
+    .insp-tab.active {
+      background: var(--hover);
+      color: var(--ink);
+      box-shadow: var(--bevel);
+    }
+
+    [data-style="noir"] .insp-tab.active {
+      background: var(--accent);
+      color: var(--accent-ink);
+    }
+
+    .insp-group {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .group-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--ink-3);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    /* PTZ D-Pad */
+    .ptz-pad-wrap {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r-panel);
+      box-shadow: var(--bevel);
+    }
+
+    .ptz-dpad {
+      display: grid;
+      grid-template-columns: repeat(3, 34px);
+      grid-template-rows: repeat(3, 34px);
+      gap: 4px;
+    }
+
+    .ptz-dir {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: var(--r-ctrl);
+      background: var(--shell);
+      border: 1px solid var(--border);
+      color: var(--ink-2);
+      transition: background var(--t-speed) ease, color var(--t-speed) ease;
+    }
+
+    .ptz-dir:hover {
+      background: var(--hover);
+      color: var(--ink);
+    }
+
+    .ptz-dir:active {
+      background: var(--accent);
+      color: var(--accent-ink);
+    }
+
+    .ptz-center {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: var(--r-ctrl);
+      border: 1px solid var(--border);
+      color: var(--ink-3);
+      font-family: var(--font-mono);
+      font-size: 11px;
+    }
+
+    [data-style="noir"] .ptz-center {
+      border-radius: 99px;
+      border-color: var(--border-strong);
+    }
+
+    .zoom-col {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      flex: 1;
+    }
+
+    .zoom-btn {
+      height: 36px;
+      border-radius: var(--r-ctrl);
+      background: var(--shell);
+      border: 1px solid var(--border);
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink-2);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .zoom-btn:hover {
+      background: var(--hover);
+      color: var(--ink);
+    }
+
+    /* Sliders */
+    .slider-row {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .slider-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--ink-2);
+    }
+
+    .slider-val {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--ink-3);
+      font-variant-numeric: tabular-nums;
+    }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 4px;
+      border-radius: 99px;
+      background: var(--hover);
+      border: 1px solid var(--border);
+      outline: none;
+      cursor: pointer;
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 13px;
+      height: 13px;
+      border-radius: 99px;
+      background: var(--accent);
+      border: 2px solid var(--shell);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+    }
+
+    /* Presets */
+    .preset-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+
+    .preset-btn {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 8px;
+      border-radius: var(--r-ctrl);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ink-2);
+      transition: background var(--t-speed) ease, color var(--t-speed) ease, border-color var(--t-speed) ease;
+    }
+
+    .preset-btn:hover {
+      background: var(--hover);
+      color: var(--ink);
+    }
+
+    .preset-btn.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--ink);
+    }
+
+    [data-style="noir"] .preset-btn.active {
+      background: var(--accent);
+      color: var(--accent-ink);
+    }
+
+    .keycap {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 1px 6px;
+      border-radius: var(--r-key);
+      background: var(--shell);
+      border: 1px solid var(--border-strong);
+      color: var(--ink-3);
+      box-shadow: var(--bevel);
+    }
+
+    [data-style="noir"] .preset-btn.active .keycap {
+      background: transparent;
+      border-color: var(--accent-ink);
+      color: var(--accent-ink);
+    }
+
+    .patrol-btn {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: var(--r-ctrl);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ink);
+    }
+
+    .patrol-btn:hover {
+      background: var(--hover);
+    }
+
+    .patrol-btn.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    .ir-seg {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 2px;
+      padding: 2px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r-ctrl);
+    }
+
+    .ir-btn {
+      padding: 5px;
+      border-radius: calc(var(--r-ctrl) - 2px);
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ink-2);
+    }
+
+    .ir-btn.active {
+      background: var(--accent);
+      color: var(--accent-ink);
+    }
+
+    .device-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      margin-top: 4px;
+    }
+
+    .action-btn {
+      padding: 7px 8px;
+      border-radius: var(--r-ctrl);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ink-2);
+    }
+
+    .action-btn:hover {
+      background: var(--hover);
+      color: var(--ink);
+    }
+
+    /* Profile G Playback Drawer */
+    .playback-drawer {
+      background: var(--shell);
+      border-top: 1px solid var(--border);
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .pb-controls {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+
+    .pb-btn {
+      height: 28px;
+      padding: 0 8px;
+      border-radius: var(--r-ctrl);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ink-2);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+    }
+
+    .pb-btn:hover {
+      background: var(--hover);
+      color: var(--ink);
+    }
+
+    .pb-btn.primary {
+      background: var(--accent);
+      color: var(--accent-ink);
+      border-color: var(--accent);
+    }
+
+    .timeline-track {
+      flex: 1;
+      height: 26px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r-ctrl);
+      position: relative;
+      cursor: pointer;
+      overflow: hidden;
+    }
+
+    .tl-seg {
+      position: absolute;
+      top: 5px;
+      bottom: 5px;
+      border-radius: 2px;
+      background: var(--accent-soft);
+      border: 1px solid var(--accent);
+    }
+
+    [data-style="noir"] .tl-seg {
+      background: rgba(255, 255, 255, 0.22);
+      border-color: rgba(255, 255, 255, 0.5);
+    }
+
+    [data-style="noir"][data-theme="light"] .tl-seg {
+      background: rgba(9, 9, 11, 0.16);
+      border-color: rgba(9, 9, 11, 0.45);
+    }
+
+    .tl-ticks {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      opacity: 0.55;
+      pointer-events: none;
+    }
+
+    .tl-playhead {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 2px;
+      background: var(--accent);
+      left: 62%;
+      pointer-events: none;
+    }
+
+    .pb-time {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+      color: var(--ink);
+      flex-shrink: 0;
+    }
+
+    /* ============================================================
+       SYSTEM SPEC STRIP (BELOW WINDOW)
+       ============================================================ */
+    .spec-strip {
+      margin-top: 14px;
+      background: var(--shell);
+      border: 1px solid var(--border);
+      border-radius: var(--r-panel);
+      padding: 14px 16px;
+      display: grid;
+      grid-template-columns: 1.3fr 1fr 1.2fr;
+      gap: 16px;
+      align-items: center;
+    }
+
+    .spec-title {
+      font-size: 14px;
+      font-weight: 600;
+      margin: 0 0 4px 0;
+    }
+
+    .spec-note {
+      margin: 0;
+      font-size: 13px;
+      color: var(--ink-2);
+      line-height: 1.45;
+    }
+
+    .swatch-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .swatch {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 8px;
+      border-radius: var(--r-ctrl);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--ink-2);
+    }
+
+    .swatch-chip {
+      width: 12px;
+      height: 12px;
+      border-radius: 3px;
+      border: 1px solid var(--border-strong);
+      flex-shrink: 0;
+    }
+
+    .spec-meta {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 12px;
+      color: var(--ink-2);
+    }
+
+    .spec-meta strong {
+      color: var(--ink);
+      font-weight: 600;
+    }
+
+    /* ============================================================
+       COMPARE ALL 3 VIEW
+       ============================================================ */
+    .compare-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+      align-items: start;
+    }
+
+    .compare-card {
+      background: var(--shell);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--r-panel);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .compare-card-head {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .compare-card-name {
+      font-size: 14px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .select-dir-btn {
+      padding: 5px 11px;
+      border-radius: var(--r-ctrl);
+      background: var(--accent);
+      color: var(--accent-ink);
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .mini-shell {
+      height: 310px;
+      display: flex;
+      flex-direction: column;
+      background: var(--shell);
+      color: var(--ink);
+      font-family: var(--font-ui);
+    }
+
+    .mini-titlebar {
+      min-height: 32px;
+      border-bottom: 1px solid var(--border);
+      padding: 8px 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    .mini-body {
+      flex: 1;
+      display: flex;
+      min-height: 0;
+      background: var(--stage);
+    }
+
+    .mini-sidebar {
+      width: 92px;
+      background: var(--shell);
+      border-right: 1px solid var(--border);
+      padding: 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 11px;
+    }
+
+    .mini-row {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 6px;
+      border-radius: var(--r-ctrl);
+      color: var(--ink-2);
+    }
+
+    .mini-row.active {
+      background: var(--surface);
+      color: var(--ink);
+      border: 1px solid var(--border);
+    }
+
+    [data-style="noir"] .mini-row.active {
+      background: var(--accent);
+      color: var(--accent-ink);
+      border-color: var(--accent);
+    }
+
+    .mini-stage {
+      flex: 1;
+      padding: var(--stage-pad);
+      position: relative;
+      display: flex;
+    }
+
+    .mini-video {
+      flex: 1;
+      position: relative;
+      border-radius: var(--r-stage);
+      overflow: hidden;
+      background: #060608;
+    }
+
+    .mini-hud {
+      position: absolute;
+      bottom: 8px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 5px 8px;
+      background: var(--hud-bg);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--r-hud);
+      font-size: 11px;
+      white-space: nowrap;
+      color: var(--ink);
+    }
+
+    .mini-inspector {
+      width: 102px;
+      background: var(--shell);
+      border-left: 1px solid var(--border);
+      padding: 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 11px;
+    }
+
+    .mini-dpad {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 2px;
+      padding: 4px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r-panel);
+    }
+
+    .mini-dpad span {
+      height: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: var(--r-ctrl);
+      background: var(--shell);
+      border: 1px solid var(--border);
+      color: var(--ink-2);
+    }
+
+    .mini-preset {
+      padding: 4px 6px;
+      border-radius: var(--r-ctrl);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--ink-2);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .mini-preset.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--ink);
+    }
+
+    [data-style="noir"] .mini-preset.active {
+      background: var(--accent);
+      color: var(--accent-ink);
+    }
+
+    .compare-card-foot {
+      padding: 12px 14px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .compare-summary {
+      margin: 0;
+      font-size: 12px;
+      color: var(--ink-2);
+      line-height: 1.45;
+    }
+
+    @media (max-width: 1080px) {
+      .compare-grid {
+        grid-template-columns: 1fr;
+      }
+      .spec-strip {
+        grid-template-columns: 1fr;
+      }
+      .app-body {
+        height: auto;
+        min-height: 460px;
+      }
+    }
+
+    @media (max-width: 780px) {
+      .sidebar, .inspector {
+        display: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <!-- Studio Controls Bar -->
+  <header class="studio-bar">
+    <div class="studio-brand">
+      <svg class="svg-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="2.5" y="4.5" width="19" height="15" rx="2.5"></rect>
+        <circle cx="12" cy="12" r="3.5"></circle>
+        <circle cx="17.5" cy="8" r="0.8" fill="currentColor"></circle>
+      </svg>
+      <span>SeeSeeTV</span>
+    </div>
+
+    <nav class="studio-tabs" aria-label="Visual direction">
+      <button class="style-tab" data-pick-style="noir" type="button">
+        <span>1. Monochromatic Noir</span>
+      </button>
+      <button class="style-tab" data-pick-style="charcoal" type="button">
+        <span>2. Matte Charcoal Minimal</span>
+      </button>
+      <button class="style-tab active" data-pick-style="studio" type="button">
+        <span>3. Warm Graphite Studio</span>
+        <span class="tab-badge">Recommended</span>
+      </button>
+    </nav>
+
+    <div class="studio-actions">
+      <div class="seg-group" role="group" aria-label="View mode">
+        <button class="seg-btn active" id="view-interactive-btn" type="button">Interactive</button>
+        <button class="seg-btn" id="view-compare-btn" type="button">Compare All 3</button>
+      </div>
+      <div class="seg-group" role="group" aria-label="Theme polarity">
+        <button class="seg-btn active" id="theme-dark-btn" type="button">Dark</button>
+        <button class="seg-btn" id="theme-light-btn" type="button">Light</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="workspace" id="workspace">
+    <!-- INTERACTIVE SINGLE-WINDOW VIEW -->
+    <section id="interactive-view">
+      <div class="app-window" role="application" aria-label="SeeSeeTV Desktop Window Preview">
+        <!-- Custom Windows 11 Titlebar -->
+        <div class="titlebar">
+          <div class="titlebar-left">
+            <div class="app-mark">
+              <svg class="svg-icon svg-icon-sm" viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="2.5" y="4.5" width="19" height="15" rx="2.5"></rect>
+                <circle cx="12" cy="12" r="3.5"></circle>
+              </svg>
+              <span>SeeSeeTV</span>
+            </div>
+            <div class="cam-pill">
+              <span class="status-dot" id="tb-status-dot"></span>
+              <span id="tb-cam-name">Living Room</span>
+              <span class="res-badge" id="tb-cam-res">1080p</span>
+            </div>
+          </div>
+
+          <div class="titlebar-center">
+            <div class="mode-switch" role="group" aria-label="Stream mode">
+              <button class="mode-btn active" id="mode-live-btn" type="button">Live</button>
+              <button class="mode-btn" id="mode-playback-btn" type="button">Playback</button>
+            </div>
+          </div>
+
+          <div class="titlebar-right">
+            <div class="tb-tools">
+              <button class="tb-icon-btn" id="toggle-pip-btn" type="button" title="Mini-Player">
+                <svg class="svg-icon svg-icon-sm" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="14" rx="2"></rect><rect x="11" y="10" width="8" height="6" rx="1" fill="currentColor"></rect></svg>
+                <span>PiP</span>
+              </button>
+              <button class="tb-icon-btn" id="toggle-sidebar-btn" type="button" title="Toggle Sidebar">
+                <svg class="svg-icon svg-icon-sm" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"></rect><line x1="9" y1="4" x2="9" y2="20"></line></svg>
+              </button>
+              <button class="tb-icon-btn active" id="toggle-inspector-btn" type="button" title="Toggle Inspector">
+                <svg class="svg-icon svg-icon-sm" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"></rect><line x1="15" y1="4" x2="15" y2="20"></line></svg>
+              </button>
+            </div>
+            <div class="win-controls" aria-hidden="true">
+              <button class="win-btn" type="button" tabindex="-1">
+                <svg class="svg-icon svg-icon-sm" viewBox="0 0 24 24"><line x1="6" y1="12" x2="18" y2="12"></line></svg>
+              </button>
+              <button class="win-btn" type="button" tabindex="-1">
+                <svg class="svg-icon svg-icon-sm" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1"></rect></svg>
+              </button>
+              <button class="win-btn close" type="button" tabindex="-1">
+                <svg class="svg-icon svg-icon-sm" viewBox="0 0 24 24"><line x1="7" y1="7" x2="17" y2="17"></line><line x1="17" y1="7" x2="7" y2="17"></line></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- App Body -->
+        <div class="app-body">
+          <!-- Collapsible Left Sidebar -->
+          <aside class="sidebar" id="app-sidebar">
+            <div class="sidebar-section">
+              <div class="section-label hide-collapsed">Cameras</div>
+              <div class="cam-list" id="cam-list">
+                <button class="cam-item active" data-cam="living" type="button">
+                  <span class="cam-item-main">
+                    <span class="status-dot"></span>
+                    <span class="cam-name hide-collapsed">Living Room</span>
+                  </span>
+                  <span class="cam-meta hide-collapsed">HD</span>
+                </button>
+                <button class="cam-item" data-cam="porch" type="button">
+                  <span class="cam-item-main">
+                    <span class="status-dot"></span>
+                    <span class="cam-name hide-collapsed">Front Porch</span>
+                  </span>
+                  <span class="cam-meta hide-collapsed">HD</span>
+                </button>
+                <button class="cam-item" data-cam="garage" type="button">
+                  <span class="cam-item-main">
+                    <span class="status-dot warn"></span>
+                    <span class="cam-name hide-collapsed">Garage</span>
+                  </span>
+                  <span class="cam-meta hide-collapsed">SD</span>
+                </button>
+                <button class="cam-item" data-cam="backyard" type="button">
+                  <span class="cam-item-main">
+                    <span class="status-dot offline"></span>
+                    <span class="cam-name hide-collapsed">Backyard</span>
+                  </span>
+                  <span class="cam-meta hide-collapsed">OFF</span>
+                </button>
+              </div>
+              <button class="add-btn" id="add-cam-btn" type="button">
+                <svg class="svg-icon svg-icon-sm" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                <span class="hide-collapsed">Add Camera</span>
+              </button>
+            </div>
+
+            <div class="sidebar-footer">
+              <div class="section-label hide-collapsed">Layout</div>
+              <div class="layout-pills">
+                <button class="layout-btn active" id="layout-1x1-btn" type="button">1×1</button>
+                <button class="layout-btn" id="layout-2x2-btn" type="button">2×2</button>
+              </div>
+              <button class="settings-btn" type="button">
+                <svg class="svg-icon svg-icon-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+                <span class="hide-collapsed">Settings</span>
+              </button>
+            </div>
+          </aside>
+
+          <!-- Main Video Stage -->
+          <div class="stage-wrap">
+            <div class="video-stage" id="video-stage">
+              <!-- Populated dynamically for 1x1 or 2x2 -->
+            </div>
+
+            <!-- Floating Snapshot Toast -->
+            <div class="snap-toast hidden" id="snap-toast">
+              <span>Saved PNG</span>
+              <button class="toast-action" id="toast-copy-btn" type="button">Copy</button>
+              <button class="toast-action" id="toast-folder-btn" type="button">Folder</button>
+            </div>
+
+            <!-- Always-on-Top PiP Preview -->
+            <div class="pip-floating hidden" id="pip-window">
+              <canvas class="tile-canvas" id="pip-canvas"></canvas>
+              <div class="pip-bar">
+                <span class="osd-chip" style="padding:3px 7px;font-size:11px;">PiP</span>
+                <button id="close-pip-btn" type="button" aria-label="Close Mini-Player">
+                  <svg class="svg-icon svg-icon-sm" viewBox="0 0 24 24"><line x1="7" y1="7" x2="17" y2="17"></line><line x1="17" y1="7" x2="7" y2="17"></line></svg>
+                </button>
+              </div>
+            </div>
+
+            <!-- Auto-Hiding Hover HUD -->
+            <div class="stage-hud" id="stage-hud">
+              <button class="hud-btn active" id="hud-ptz-btn" type="button">
+                <svg class="svg-icon svg-icon-sm" viewBox="0 0 24 24"><polyline points="5 9 2 12 5 15"></polyline><polyline points="9 5 12 2 15 5"></polyline><polyline points="15 19 12 22 9 19"></polyline><polyline points="19 9 22 12 19 15"></polyline><line x1="2" y1="12" x2="22" y2="12"></line><line x1="12" y1="2" x2="12" y2="22"></line></svg>
+                <span>PTZ</span>
+              </button>
+              <button class="hud-btn" id="hud-talk-btn" type="button">
+                <svg class="svg-icon svg-icon-sm" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"></rect><path d="M5 10a7 7 0 0 0 14 0"></path><line x1="12" y1="17" x2="12" y2="22"></line></svg>
+                <span id="hud-talk-label">Talk</span>
+              </button>
+              <button class="hud-btn" id="hud-mute-btn" type="button" aria-label="Mute toggle">
+                <svg class="svg-icon svg-icon-sm" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path></svg>
+              </button>
+              <div class="hud-sep"></div>
+              <button class="hud-btn" id="hud-snap-btn" type="button" title="Snapshot">
+                <svg class="svg-icon svg-icon-sm" viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg>
+              </button>
+              <button class="hud-btn" id="hud-rec-btn" type="button">
+                <svg class="svg-icon svg-icon-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6" fill="currentColor"></circle></svg>
+                <span id="hud-rec-label">Rec</span>
+              </button>
+              <div class="hud-sep"></div>
+              <button class="hud-pill" id="hud-quality-btn" type="button">HD</button>
+              <button class="hud-btn" type="button" aria-label="Fullscreen">
+                <svg class="svg-icon svg-icon-sm" viewBox="0 0 24 24"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>
+              </button>
+            </div>
+          </div>
+
+          <!-- Collapsible Right Inspector Drawer -->
+          <aside class="inspector" id="app-inspector">
+            <div class="inspector-tabs">
+              <button class="insp-tab active" id="tab-ptz-btn" type="button">PTZ</button>
+              <button class="insp-tab" id="tab-imaging-btn" type="button">Imaging</button>
+            </div>
+
+            <!-- PTZ Panel -->
+            <div id="panel-ptz" class="insp-group">
+              <div class="ptz-pad-wrap">
+                <div class="ptz-dpad">
+                  <span></span>
+                  <button class="ptz-dir" data-ptz="up" type="button" aria-label="Tilt Up">
+                    <svg class="svg-icon svg-icon-sm" viewBox="0 0 24 24"><polyline points="18 15 12 9 6 15"></polyline></svg>
+                  </button>
+                  <span></span>
+                  <button class="ptz-dir" data-ptz="left" type="button" aria-label="Pan Left">
+                    <svg class="svg-icon svg-icon-sm" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"></polyline></svg>
+                  </button>
+                  <div class="ptz-center" aria-label="Stop PTZ">
+                    <svg class="svg-icon svg-icon-sm" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor"></rect></svg>
+                  </div>
+                  <button class="ptz-dir" data-ptz="right" type="button" aria-label="Pan Right">
+                    <svg class="svg-icon svg-icon-sm" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"></polyline></svg>
+                  </button>
+                  <span></span>
+                  <button class="ptz-dir" data-ptz="down" type="button" aria-label="Tilt Down">
+                    <svg class="svg-icon svg-icon-sm" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                  </button>
+                  <span></span>
+                </div>
+                <div class="zoom-col">
+                  <button class="zoom-btn" data-ptz="zoom-in" type="button">+</button>
+                  <button class="zoom-btn" data-ptz="zoom-out" type="button">−</button>
+                </div>
+              </div>
+
+              <div class="slider-row">
+                <div class="slider-meta">
+                  <span>Speed</span>
+                  <span class="slider-val" id="ptz-speed-val">60%</span>
+                </div>
+                <input type="range" id="ptz-speed" min="10" max="100" value="60" />
+              </div>
+
+              <div class="group-head">
+                <span>Presets</span>
+              </div>
+              <div class="preset-grid">
+                <button class="preset-btn active" data-preset="1" type="button">
+                  <span>Entry</span>
+                  <span class="keycap">1</span>
+                </button>
+                <button class="preset-btn" data-preset="2" type="button">
+                  <span>Sofa</span>
+                  <span class="keycap">2</span>
+                </button>
+                <button class="preset-btn" data-preset="3" type="button">
+                  <span>Window</span>
+                  <span class="keycap">3</span>
+                </button>
+                <button class="preset-btn" data-preset="4" type="button">
+                  <span>Wide</span>
+                  <span class="keycap">4</span>
+                </button>
+              </div>
+
+              <button class="patrol-btn" id="patrol-btn" type="button">
+                <span>Patrol Tour</span>
+                <span class="slider-val" id="patrol-state">Off</span>
+              </button>
+            </div>
+
+            <!-- Imaging Panel -->
+            <div id="panel-imaging" class="insp-group hidden">
+              <div class="group-head">
+                <span>IR Cut Filter</span>
+              </div>
+              <div class="ir-seg">
+                <button class="ir-btn active" data-ir="auto" type="button">Auto</button>
+                <button class="ir-btn" data-ir="day" type="button">Day</button>
+                <button class="ir-btn" data-ir="night" type="button">Night</button>
+              </div>
+
+              <div class="slider-row">
+                <div class="slider-meta"><span>Brightness</span><span class="slider-val" id="img-bright-val">50</span></div>
+                <input type="range" id="img-bright" min="0" max="100" value="50" />
+              </div>
+              <div class="slider-row">
+                <div class="slider-meta"><span>Contrast</span><span class="slider-val" id="img-contrast-val">54</span></div>
+                <input type="range" id="img-contrast" min="0" max="100" value="54" />
+              </div>
+              <div class="slider-row">
+                <div class="slider-meta"><span>Saturation</span><span class="slider-val" id="img-sat-val">48</span></div>
+                <input type="range" id="img-sat" min="0" max="100" value="48" />
+              </div>
+              <div class="slider-row">
+                <div class="slider-meta"><span>Sharpness</span><span class="slider-val" id="img-sharp-val">62</span></div>
+                <input type="range" id="img-sharp" min="0" max="100" value="62" />
+              </div>
+
+              <div class="device-actions">
+                <button class="action-btn" type="button">Sync Clock</button>
+                <button class="action-btn" type="button">Reboot</button>
+              </div>
+            </div>
+          </aside>
+        </div>
+
+        <!-- Bottom Profile G Playback Drawer -->
+        <div class="playback-drawer hidden" id="playback-drawer">
+          <div class="pb-controls">
+            <button class="pb-btn primary" id="pb-play-btn" type="button" aria-label="Play or pause">
+              <svg class="svg-icon svg-icon-sm" id="pb-play-icon" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect></svg>
+            </button>
+            <button class="pb-btn" id="pb-back-btn" type="button">−10s</button>
+            <button class="pb-btn" id="pb-fwd-btn" type="button">+10s</button>
+            <button class="pb-btn" id="pb-speed-btn" type="button">1×</button>
+            <button class="pb-btn" type="button">Dec 13</button>
+          </div>
+
+          <div class="timeline-track" id="timeline-track" role="slider" aria-label="Recording timeline" aria-valuemin="0" aria-valuemax="100" aria-valuenow="62" tabindex="0">
+            <svg class="tl-ticks" viewBox="0 0 400 24" preserveAspectRatio="none" aria-hidden="true">
+              <g stroke="currentColor" stroke-width="1" opacity="0.22">
+                <line x1="20" y1="16" x2="20" y2="24" /><line x1="40" y1="12" x2="40" y2="24" />
+                <line x1="60" y1="16" x2="60" y2="24" /><line x1="80" y1="12" x2="80" y2="24" />
+                <line x1="100" y1="16" x2="100" y2="24" /><line x1="120" y1="12" x2="120" y2="24" />
+                <line x1="140" y1="16" x2="140" y2="24" /><line x1="160" y1="12" x2="160" y2="24" />
+                <line x1="180" y1="16" x2="180" y2="24" /><line x1="200" y1="12" x2="200" y2="24" />
+                <line x1="220" y1="16" x2="220" y2="24" /><line x1="240" y1="12" x2="240" y2="24" />
+                <line x1="260" y1="16" x2="260" y2="24" /><line x1="280" y1="12" x2="280" y2="24" />
+                <line x1="300" y1="16" x2="300" y2="24" /><line x1="320" y1="12" x2="320" y2="24" />
+                <line x1="340" y1="16" x2="340" y2="24" /><line x1="360" y1="12" x2="360" y2="24" />
+                <line x1="380" y1="16" x2="380" y2="24" />
+              </g>
+            </svg>
+            <div class="tl-seg" style="left:6%;width:18%;"></div>
+            <div class="tl-seg" style="left:31%;width:14%;"></div>
+            <div class="tl-seg" style="left:52%;width:32%;"></div>
+            <div class="tl-playhead" id="tl-playhead"></div>
+          </div>
+
+          <div class="pb-time" id="pb-time">14:22:08</div>
+        </div>
+      </div>
+
+      <!-- System Spec Strip -->
+      <section class="spec-strip" id="spec-strip" aria-label="Direction tokens">
+        <div>
+          <h2 class="spec-title" id="spec-title">Warm Graphite Studio</h2>
+          <p class="spec-note" id="spec-note">Warm stone neutrals eliminate dark-room blue glare and carry Signal Amber accents cleanly into Light mode.</p>
+        </div>
+        <div class="swatch-row" id="spec-swatches"></div>
+        <div class="spec-meta" id="spec-meta"></div>
+      </section>
+    </section>
+
+    <!-- COMPARE ALL 3 VIEW -->
+    <section class="compare-grid hidden" id="compare-view">
+      <!-- Noir Card -->
+      <article class="compare-card" data-style="noir" data-theme="dark">
+        <div class="compare-card-head">
+          <div class="compare-card-name">1. Monochromatic Noir</div>
+          <button class="select-dir-btn" data-select-style="noir" type="button">Inspect</button>
+        </div>
+        <div class="mini-shell">
+          <div class="mini-titlebar">
+            <span>SeeSeeTV</span>
+            <span class="res-badge">1080p</span>
+          </div>
+          <div class="mini-body">
+            <div class="mini-sidebar">
+              <div class="mini-row active"><span class="status-dot"></span><span>Living</span></div>
+              <div class="mini-row"><span class="status-dot"></span><span>Porch</span></div>
+              <div class="mini-row"><span class="status-dot warn"></span><span>Garage</span></div>
+              <div class="mini-row"><span class="status-dot offline"></span><span>Yard</span></div>
+            </div>
+            <div class="mini-stage">
+              <div class="mini-video">
+                <canvas class="tile-canvas compare-canvas" data-scene="living"></canvas>
+                <div class="mini-hud">PTZ · Talk · Rec · HD</div>
+              </div>
+            </div>
+            <div class="mini-inspector">
+              <div class="mini-dpad">
+                <span></span><span>▲</span><span></span>
+                <span>◀</span><span>·</span><span>▶</span>
+                <span></span><span>▼</span><span></span>
+              </div>
+              <div class="mini-preset active"><span>Entry</span><span>1</span></div>
+              <div class="mini-preset"><span>Sofa</span><span>2</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="compare-card-foot">
+          <p class="compare-summary">True #000000 stage, razor 2px edges, monochrome inversion for selection. Zero chromatic noise.</p>
+          <div class="swatch-row">
+            <span class="swatch"><span class="swatch-chip" style="background:#000000"></span>#000000</span>
+            <span class="swatch"><span class="swatch-chip" style="background:#111111"></span>#111111</span>
+            <span class="swatch"><span class="swatch-chip" style="background:#FFFFFF"></span>#FFFFFF</span>
+          </div>
+        </div>
+      </article>
+
+      <!-- Charcoal Card -->
+      <article class="compare-card" data-style="charcoal" data-theme="dark">
+        <div class="compare-card-head">
+          <div class="compare-card-name">2. Matte Charcoal Minimal</div>
+          <button class="select-dir-btn" data-select-style="charcoal" type="button">Inspect</button>
+        </div>
+        <div class="mini-shell">
+          <div class="mini-titlebar">
+            <span>SeeSeeTV</span>
+            <span class="res-badge">1080p</span>
+          </div>
+          <div class="mini-body">
+            <div class="mini-sidebar">
+              <div class="mini-row active"><span class="status-dot"></span><span>Living</span></div>
+              <div class="mini-row"><span class="status-dot"></span><span>Porch</span></div>
+              <div class="mini-row"><span class="status-dot warn"></span><span>Garage</span></div>
+              <div class="mini-row"><span class="status-dot offline"></span><span>Yard</span></div>
+            </div>
+            <div class="mini-stage">
+              <div class="mini-video">
+                <canvas class="tile-canvas compare-canvas" data-scene="living"></canvas>
+                <div class="mini-hud">PTZ · Talk · Rec · HD</div>
+              </div>
+            </div>
+            <div class="mini-inspector">
+              <div class="mini-dpad">
+                <span></span><span>▲</span><span></span>
+                <span>◀</span><span>·</span><span>▶</span>
+                <span></span><span>▼</span><span></span>
+              </div>
+              <div class="mini-preset active"><span>Entry</span><span>1</span></div>
+              <div class="mini-preset"><span>Sofa</span><span>2</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="compare-card-foot">
+          <p class="compare-summary">Machined cool charcoal surfaces, top-edge bevel highlights, keycap badges, and indigo-slate focus.</p>
+          <div class="swatch-row">
+            <span class="swatch"><span class="swatch-chip" style="background:#0E0F12"></span>#0E0F12</span>
+            <span class="swatch"><span class="swatch-chip" style="background:#1B1D22"></span>#1B1D22</span>
+            <span class="swatch"><span class="swatch-chip" style="background:#5E6AD2"></span>#5E6AD2</span>
+          </div>
+        </div>
+      </article>
+
+      <!-- Studio Card -->
+      <article class="compare-card" data-style="studio" data-theme="dark">
+        <div class="compare-card-head">
+          <div class="compare-card-name">3. Warm Graphite Studio <span class="tab-badge">Recommended</span></div>
+          <button class="select-dir-btn" data-select-style="studio" type="button">Inspect</button>
+        </div>
+        <div class="mini-shell">
+          <div class="mini-titlebar">
+            <span>SeeSeeTV</span>
+            <span class="res-badge">1080p</span>
+          </div>
+          <div class="mini-body">
+            <div class="mini-sidebar">
+              <div class="mini-row active"><span class="status-dot"></span><span>Living</span></div>
+              <div class="mini-row"><span class="status-dot"></span><span>Porch</span></div>
+              <div class="mini-row"><span class="status-dot warn"></span><span>Garage</span></div>
+              <div class="mini-row"><span class="status-dot offline"></span><span>Yard</span></div>
+            </div>
+            <div class="mini-stage">
+              <div class="mini-video">
+                <canvas class="tile-canvas compare-canvas" data-scene="living"></canvas>
+                <div class="mini-hud">PTZ · Talk · Rec · HD</div>
+              </div>
+            </div>
+            <div class="mini-inspector">
+              <div class="mini-dpad">
+                <span></span><span>▲</span><span></span>
+                <span>◀</span><span>·</span><span>▶</span>
+                <span></span><span>▼</span><span></span>
+              </div>
+              <div class="mini-preset active"><span>Entry</span><span>1</span></div>
+              <div class="mini-preset"><span>Sofa</span><span>2</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="compare-card-foot">
+          <p class="compare-summary">Warm mineral stone grounds with Signal Amber tally cues; effortless dark-room comfort and warm Light mode.</p>
+          <div class="swatch-row">
+            <span class="swatch"><span class="swatch-chip" style="background:#11100F"></span>#11100F</span>
+            <span class="swatch"><span class="swatch-chip" style="background:#211F1D"></span>#211F1D</span>
+            <span class="swatch"><span class="swatch-chip" style="background:#E59A34"></span>#E59A34</span>
+          </div>
+        </div>
+      </article>
+    </section>
+  </main>
+
+  <script>
+    const CAMERAS = {
+      living: { name: 'Living Room', res: '1080p', status: 'live', scene: 'living', preset: '1' },
+      porch: { name: 'Front Porch', res: '1080p', status: 'live', scene: 'porch', preset: '1' },
+      garage: { name: 'Garage', res: '720p', status: 'warn', scene: 'garage', preset: '2' },
+      backyard: { name: 'Backyard', res: 'Offline', status: 'offline', scene: 'backyard', preset: '4' }
+    };
+
+    const SPEC_DATA = {
+      noir: {
+        title: '1. Monochromatic Noir — The Darkroom Aperture',
+        note: 'Pure #000000 stage and razor 2px corners keep zero chromatic noise around the video feed; color only appears for live, amber, and recording states.',
+        font: 'Geist + Geist Mono · 2px radius · 0px stage inset',
+        tradeoff: 'Maximum video contrast in dark mode; monochrome inversion can feel stark in bright daylight Light mode.',
+        dark: [['#000000', 'Stage'], ['#080808', 'Shell'], ['#111111', 'Surface'], ['#FFFFFF', 'Invert']],
+        light: [['#F4F4F5', 'Stage'], ['#FAFAFA', 'Shell'], ['#FFFFFF', 'Surface'], ['#09090B', 'Invert']]
+      },
+      charcoal: {
+        title: '2. Matte Charcoal Minimal — The Precision Instrument',
+        note: 'Machined cool charcoal surfaces, top-edge bevel highlights, keycap hints, and indigo-slate focus states built for keyboard-first power users.',
+        font: 'Inter + JetBrains Mono · 6px radius · 4px stage inset',
+        tradeoff: 'Familiar Linear/Raycast precision; cool slate tones are crisper and more utilitarian than warm mineral tones.',
+        dark: [['#0E0F12', 'Stage'], ['#141519', 'Shell'], ['#1B1D22', 'Surface'], ['#5E6AD2', 'Accent']],
+        light: [['#EBEDF2', 'Stage'], ['#F5F6F8', 'Shell'], ['#FFFFFF', 'Surface'], ['#4F5BD5', 'Accent']]
+      },
+      studio: {
+        title: '3. Warm Graphite Studio — The Quiet Studio Monitor',
+        note: 'Warm stone grounds eliminate cold blue glare during evening monitoring and transition cleanly to paper-warm Light mode with Signal Amber cues.',
+        font: 'Figtree + JetBrains Mono · 8px radius · 6px stage inset',
+        tradeoff: 'Calmest long-session ergonomics across both Dark and Light themes; softer than pure-black Noir.',
+        dark: [['#11100F', 'Stage'], ['#171614', 'Shell'], ['#211F1D', 'Surface'], ['#E59A34', 'Signal']],
+        light: [['#ECE8E0', 'Stage'], ['#F4F1EC', 'Shell'], ['#FFFFFF', 'Surface'], ['#B86E0B', 'Signal']]
+      }
+    };
+
+    const state = {
+      style: 'studio',
+      theme: 'dark',
+      view: 'interactive',
+      activeCam: 'living',
+      layout: '1x1',
+      mode: 'live',
+      pip: false,
+      sidebarCollapsed: false,
+      inspectorOpen: true,
+      talk: false,
+      muted: false,
+      recording: false,
+      recSeconds: 0,
+      quality: 'HD',
+      patrol: false,
+      ir: 'auto',
+      bright: 50,
+      contrast: 54,
+      sat: 48,
+      sharp: 62,
+      panOffset: 0,
+      tiltOffset: 0,
+      zoomFactor: 1,
+      pbPlaying: true,
+      pbPct: 62,
+      pbSpeedIdx: 1
+    };
+
+    const PB_SPEEDS = ['0.5×', '1×', '2×', '4×'];
+    const root = document.documentElement;
+    const workspace = document.getElementById('workspace');
+
+    function syncThemeAttrs() {
+      root.setAttribute('data-style', state.style);
+      root.setAttribute('data-theme', state.theme);
+      document.querySelectorAll('[data-pick-style]').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.pickStyle === state.style);
+      });
+      document.getElementById('theme-dark-btn').classList.toggle('active', state.theme === 'dark');
+      document.getElementById('theme-light-btn').classList.toggle('active', state.theme === 'light');
+      document.querySelectorAll('.compare-card').forEach(card => {
+        card.setAttribute('data-theme', state.theme);
+      });
+      renderSpecStrip();
+    }
+
+    function renderSpecStrip() {
+      const info = SPEC_DATA[state.style];
+      document.getElementById('spec-title').textContent = info.title;
+      document.getElementById('spec-note').textContent = info.note;
+      const swatches = info[state.theme].map(([hex, label]) =>
+        `<span class="swatch"><span class="swatch-chip" style="background:${hex}"></span>${label} ${hex}</span>`
+      ).join('');
+      document.getElementById('spec-swatches').innerHTML = swatches;
+      document.getElementById('spec-meta').innerHTML = `
+        <div><strong>Grammar:</strong> ${info.font}</div>
+        <div><strong>Tradeoff:</strong> ${info.tradeoff}</div>
+      `;
+    }
+
+    function formatClock() {
+      const now = new Date();
+      const pad = n => String(n).padStart(2, '0');
+      return `2026-12-13 ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+    }
+
+    function drawCameraScene(canvas, sceneKey, isActiveTile) {
+      if (!canvas) return;
+      const rect = canvas.getBoundingClientRect();
+      const w = Math.max(240, Math.floor(rect.width * (window.devicePixelRatio || 1)));
+      const h = Math.max(135, Math.floor(rect.height * (window.devicePixelRatio || 1)));
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+      }
+      const ctx = canvas.getContext('2d');
+      ctx.save();
+
+      const brightFactor = isActiveTile ? (0.65 + (state.bright / 100) * 0.7) : 1;
+      const contrastFactor = isActiveTile ? (0.7 + (state.contrast / 100) * 0.6) : 1;
+      const satFactor = (sceneKey === 'garage' || (isActiveTile && state.ir === 'night')) ? 0.08 : (isActiveTile ? (state.sat / 50) : 1);
+      ctx.filter = `brightness(${brightFactor.toFixed(2)}) contrast(${contrastFactor.toFixed(2)}) saturate(${satFactor.toFixed(2)})`;
+
+      if (isActiveTile && state.zoomFactor !== 1) {
+        ctx.translate(w / 2, h / 2);
+        ctx.scale(state.zoomFactor, state.zoomFactor);
+        ctx.translate(-w / 2 + state.panOffset * 8, -h / 2 + state.tiltOffset * 6);
+      } else if (isActiveTile) {
+        ctx.translate(state.panOffset * 4, state.tiltOffset * 3);
+      }
+
+      if (sceneKey === 'living') {
+        const bg = ctx.createLinearGradient(0, 0, w, h);
+        bg.addColorStop(0, '#1e1c1a');
+        bg.addColorStop(0.6, '#141312');
+        bg.addColorStop(1, '#0b0a09');
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, w, h);
+
+        // Floor plane
+        const floor = ctx.createLinearGradient(0, h * 0.62, 0, h);
+        floor.addColorStop(0, '#191613');
+        floor.addColorStop(1, '#0e0c0a');
+        ctx.fillStyle = floor;
+        ctx.fillRect(0, h * 0.62, w, h * 0.38);
+
+        // Evening window light
+        const winGrad = ctx.createLinearGradient(w * 0.08, h * 0.14, w * 0.28, h * 0.56);
+        winGrad.addColorStop(0, '#303b4f');
+        winGrad.addColorStop(1, '#18202c');
+        ctx.fillStyle = winGrad;
+        ctx.fillRect(w * 0.08, h * 0.14, w * 0.24, h * 0.42);
+        ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+        ctx.lineWidth = Math.max(1, w * 0.002);
+        ctx.strokeRect(w * 0.08, h * 0.14, w * 0.24, h * 0.42);
+        ctx.beginPath();
+        ctx.moveTo(w * 0.20, h * 0.14);
+        ctx.lineTo(w * 0.20, h * 0.56);
+        ctx.stroke();
+
+        // Warm floor lamp glow
+        const lampGlow = ctx.createRadialGradient(w * 0.78, h * 0.34, w * 0.01, w * 0.78, h * 0.42, w * 0.34);
+        lampGlow.addColorStop(0, 'rgba(235, 168, 76, 0.36)');
+        lampGlow.addColorStop(0.45, 'rgba(204, 128, 42, 0.11)');
+        lampGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = lampGlow;
+        ctx.fillRect(0, 0, w, h);
+
+        // Sofa silhouette
+        ctx.fillStyle = '#25211e';
+        ctx.fillRect(w * 0.34, h * 0.50, w * 0.36, h * 0.19);
+        ctx.fillStyle = '#2d2824';
+        ctx.fillRect(w * 0.33, h * 0.57, w * 0.38, h * 0.14);
+
+        // Lamp stand & shade
+        ctx.fillStyle = '#403932';
+        ctx.fillRect(w * 0.775, h * 0.36, w * 0.008, h * 0.34);
+        ctx.fillStyle = '#e7b56b';
+        ctx.beginPath();
+        ctx.moveTo(w * 0.75, h * 0.36);
+        ctx.lineTo(w * 0.81, h * 0.36);
+        ctx.lineTo(w * 0.795, h * 0.29);
+        ctx.lineTo(w * 0.765, h * 0.29);
+        ctx.closePath();
+        ctx.fill();
+
+        // Coffee table
+        ctx.fillStyle = '#1f1b18';
+        ctx.fillRect(w * 0.40, h * 0.75, w * 0.24, h * 0.05);
+      } else if (sceneKey === 'porch') {
+        const sky = ctx.createLinearGradient(0, 0, 0, h * 0.65);
+        sky.addColorStop(0, '#0f1624');
+        sky.addColorStop(1, '#1a2434');
+        ctx.fillStyle = sky;
+        ctx.fillRect(0, 0, w, h);
+
+        // Porch steps & facade
+        ctx.fillStyle = '#191b1f';
+        ctx.fillRect(0, h * 0.56, w, h * 0.44);
+        ctx.fillStyle = '#22252b';
+        ctx.fillRect(w * 0.12, h * 0.18, w * 0.36, h * 0.50);
+
+        // Warm sconce light
+        const sconce = ctx.createRadialGradient(w * 0.56, h * 0.35, 2, w * 0.56, h * 0.38, w * 0.28);
+        sconce.addColorStop(0, 'rgba(245, 178, 88, 0.42)');
+        sconce.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = sconce;
+        ctx.fillRect(0, 0, w, h);
+
+        ctx.fillStyle = '#f3be72';
+        ctx.fillRect(w * 0.55, h * 0.33, w * 0.022, h * 0.05);
+      } else if (sceneKey === 'garage') {
+        // IR Monochrome night vision
+        const irBg = ctx.createLinearGradient(0, 0, 0, h);
+        irBg.addColorStop(0, '#16181a');
+        irBg.addColorStop(1, '#0c0d0e');
+        ctx.fillStyle = irBg;
+        ctx.fillRect(0, 0, w, h);
+
+        const irCone = ctx.createRadialGradient(w * 0.5, h * 0.2, w * 0.04, w * 0.5, h * 0.45, w * 0.55);
+        irCone.addColorStop(0, 'rgba(215, 224, 232, 0.20)');
+        irCone.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = irCone;
+        ctx.fillRect(0, 0, w, h);
+
+        // Parked vehicle silhouette
+        ctx.fillStyle = '#26292c';
+        ctx.beginPath();
+        ctx.roundRect(w * 0.24, h * 0.46, w * 0.52, h * 0.28, 12);
+        ctx.fill();
+        ctx.fillStyle = '#33373b';
+        ctx.beginPath();
+        ctx.roundRect(w * 0.32, h * 0.34, w * 0.36, h * 0.16, 10);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = '#09090b';
+        ctx.fillRect(0, 0, w, h);
+      }
+
+      // Subtle camera scanline grain
+      ctx.fillStyle = 'rgba(255,255,255,0.015)';
+      for (let y = 0; y < h; y += 6) {
+        ctx.fillRect(0, y, w, 1);
+      }
+      ctx.restore();
+    }
+
+    function renderStage() {
+      const stage = document.getElementById('video-stage');
+      const camKeys = state.layout === '2x2' ? ['living', 'porch', 'garage', 'backyard'] : [state.activeCam];
+      stage.classList.toggle('grid-2x2', state.layout === '2x2');
+
+      stage.innerHTML = camKeys.map(key => {
+        const cam = CAMERAS[key];
+        const selected = key === state.activeCam ? 'selected-tile' : '';
+        const recHtml = state.recording && key === state.activeCam
+          ? `<span class="rec-badge"><span class="pulse-dot"></span>REC ${formatDuration(state.recSeconds)}</span>`
+          : '';
+        const statusText = cam.status === 'warn' ? ' · Reconnecting' : '';
+        const offlineHtml = cam.status === 'offline'
+          ? `<div class="tile-offline-overlay"><span>${cam.name} Offline</span><button class="reconnect-btn" data-reconnect="${key}" type="button">Reconnect</button></div>`
+          : '';
+        return `
+          <div class="video-tile ${selected}" data-tile-cam="${key}">
+            <canvas class="tile-canvas" id="canvas-${key}"></canvas>
+            <div class="tile-osd">
+              <span class="osd-chip">
+                <span class="status-dot ${cam.status === 'warn' ? 'warn' : cam.status === 'offline' ? 'offline' : ''}"></span>
+                <span>${cam.name}${statusText}</span>
+                <span>${formatClock()}</span>
+              </span>
+              ${recHtml}
+            </div>
+            ${offlineHtml}
+          </div>
+        `;
+      }).join('');
+
+      stage.querySelectorAll('.video-tile').forEach(tile => {
+        tile.addEventListener('click', (e) => {
+          if (e.target.closest('[data-reconnect]')) return;
+          selectCamera(tile.dataset.tileCam);
+        });
+      });
+
+      stage.querySelectorAll('[data-reconnect]').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const key = btn.dataset.reconnect;
+          CAMERAS[key].status = 'live';
+          CAMERAS[key].res = '1080p';
+          updateSidebarCameraRows();
+          selectCamera(key);
+        });
+      });
+
+      redrawAllCanvases();
+    }
+
+    function redrawAllCanvases() {
+      const stage = document.getElementById('video-stage');
+      stage.querySelectorAll('.video-tile').forEach(tile => {
+        const key = tile.dataset.tileCam;
+        const canvas = tile.querySelector('canvas');
+        drawCameraScene(canvas, CAMERAS[key].scene, key === state.activeCam);
+      });
+      if (state.pip) {
+        drawCameraScene(document.getElementById('pip-canvas'), CAMERAS[state.activeCam].scene, true);
+      }
+      document.querySelectorAll('.compare-canvas').forEach(c => {
+        drawCameraScene(c, c.dataset.scene, false);
+      });
+    }
+
+    function updateSidebarCameraRows() {
+      document.querySelectorAll('#cam-list .cam-item').forEach(row => {
+        const key = row.dataset.cam;
+        const cam = CAMERAS[key];
+        row.classList.toggle('active', key === state.activeCam);
+        const dot = row.querySelector('.status-dot');
+        dot.className = 'status-dot' + (cam.status === 'warn' ? ' warn' : cam.status === 'offline' ? ' offline' : '');
+        const meta = row.querySelector('.cam-meta');
+        if (meta) meta.textContent = cam.status === 'offline' ? 'OFF' : (state.activeCam === key ? state.quality : 'SD');
+      });
+    }
+
+    function selectCamera(key) {
+      state.activeCam = key;
+      const cam = CAMERAS[key];
+      document.getElementById('tb-cam-name').textContent = cam.name;
+      document.getElementById('tb-cam-res').textContent = cam.res;
+      const dot = document.getElementById('tb-status-dot');
+      dot.className = 'status-dot' + (cam.status === 'warn' ? ' warn' : cam.status === 'offline' ? ' offline' : '');
+      updateSidebarCameraRows();
+      renderStage();
+    }
+
+    function formatDuration(sec) {
+      const m = String(Math.floor(sec / 60)).padStart(2, '0');
+      const s = String(sec % 60).padStart(2, '0');
+      return `${m}:${s}`;
+    }
+
+    function setStyle(style) {
+      state.style = style;
+      syncThemeAttrs();
+    }
+
+    function setTheme(theme) {
+      state.theme = theme;
+      syncThemeAttrs();
+    }
+
+    function setView(view) {
+      state.view = view;
+      document.getElementById('interactive-view').classList.toggle('hidden', view !== 'interactive');
+      document.getElementById('compare-view').classList.toggle('hidden', view !== 'compare');
+      workspace.classList.toggle('compare-active', view === 'compare');
+      document.getElementById('view-interactive-btn').classList.toggle('active', view === 'interactive');
+      document.getElementById('view-compare-btn').classList.toggle('active', view === 'compare');
+      requestAnimationFrame(redrawAllCanvases);
+    }
+
+    // Top studio bar events
+    document.querySelectorAll('[data-pick-style]').forEach(btn => {
+      btn.addEventListener('click', () => setStyle(btn.dataset.pickStyle));
+    });
+    document.querySelectorAll('[data-select-style]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        setStyle(btn.dataset.selectStyle);
+        setView('interactive');
+      });
+    });
+    document.getElementById('view-interactive-btn').addEventListener('click', () => setView('interactive'));
+    document.getElementById('view-compare-btn').addEventListener('click', () => setView('compare'));
+    document.getElementById('theme-dark-btn').addEventListener('click', () => setTheme('dark'));
+    document.getElementById('theme-light-btn').addEventListener('click', () => setTheme('light'));
+
+    // Sidebar camera clicks & layout
+    document.querySelectorAll('#cam-list .cam-item').forEach(btn => {
+      btn.addEventListener('click', () => selectCamera(btn.dataset.cam));
+    });
+    document.getElementById('layout-1x1-btn').addEventListener('click', () => {
+      state.layout = '1x1';
+      document.getElementById('layout-1x1-btn').classList.add('active');
+      document.getElementById('layout-2x2-btn').classList.remove('active');
+      renderStage();
+    });
+    document.getElementById('layout-2x2-btn').addEventListener('click', () => {
+      state.layout = '2x2';
+      document.getElementById('layout-2x2-btn').classList.add('active');
+      document.getElementById('layout-1x1-btn').classList.remove('active');
+      renderStage();
+    });
+
+    // Titlebar toggles
+    document.getElementById('toggle-sidebar-btn').addEventListener('click', () => {
+      state.sidebarCollapsed = !state.sidebarCollapsed;
+      document.getElementById('app-sidebar').classList.toggle('collapsed', state.sidebarCollapsed);
+      requestAnimationFrame(redrawAllCanvases);
+    });
+    document.getElementById('toggle-inspector-btn').addEventListener('click', () => {
+      state.inspectorOpen = !state.inspectorOpen;
+      document.getElementById('app-inspector').classList.toggle('hidden', !state.inspectorOpen);
+      document.getElementById('toggle-inspector-btn').classList.toggle('active', state.inspectorOpen);
+      document.getElementById('hud-ptz-btn').classList.toggle('active', state.inspectorOpen);
+      requestAnimationFrame(redrawAllCanvases);
+    });
+    document.getElementById('hud-ptz-btn').addEventListener('click', () => {
+      document.getElementById('toggle-inspector-btn').click();
+    });
+
+    // PiP toggle
+    document.getElementById('toggle-pip-btn').addEventListener('click', () => {
+      state.pip = !state.pip;
+      document.getElementById('pip-window').classList.toggle('hidden', !state.pip);
+      document.getElementById('toggle-pip-btn').classList.toggle('active', state.pip);
+      redrawAllCanvases();
+    });
+    document.getElementById('close-pip-btn').addEventListener('click', () => {
+      state.pip = false;
+      document.getElementById('pip-window').classList.add('hidden');
+      document.getElementById('toggle-pip-btn').classList.remove('active');
+    });
+
+    // Live | Playback switcher
+    document.getElementById('mode-live-btn').addEventListener('click', () => {
+      state.mode = 'live';
+      document.getElementById('mode-live-btn').classList.add('active');
+      document.getElementById('mode-playback-btn').classList.remove('active');
+      document.getElementById('playback-drawer').classList.add('hidden');
+    });
+    document.getElementById('mode-playback-btn').addEventListener('click', () => {
+      state.mode = 'playback';
+      document.getElementById('mode-playback-btn').classList.add('active');
+      document.getElementById('mode-live-btn').classList.remove('active');
+      document.getElementById('playback-drawer').classList.remove('hidden');
+    });
+
+    // HUD controls
+    document.getElementById('hud-talk-btn').addEventListener('click', () => {
+      state.talk = !state.talk;
+      const btn = document.getElementById('hud-talk-btn');
+      btn.classList.toggle('live-mic', state.talk);
+      document.getElementById('hud-talk-label').textContent = state.talk ? 'LIVE' : 'Talk';
+    });
+
+    document.getElementById('hud-mute-btn').addEventListener('click', () => {
+      state.muted = !state.muted;
+      const btn = document.getElementById('hud-mute-btn');
+      btn.classList.toggle('active', state.muted);
+    });
+
+    let toastTimer = null;
+    document.getElementById('hud-snap-btn').addEventListener('click', () => {
+      const toast = document.getElementById('snap-toast');
+      toast.classList.remove('hidden');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toast.classList.add('hidden'), 3200);
+    });
+    document.getElementById('toast-copy-btn').addEventListener('click', () => {
+      document.getElementById('snap-toast').classList.add('hidden');
+    });
+    document.getElementById('toast-folder-btn').addEventListener('click', () => {
+      document.getElementById('snap-toast').classList.add('hidden');
+    });
+
+    let recTimer = null;
+    document.getElementById('hud-rec-btn').addEventListener('click', () => {
+      state.recording = !state.recording;
+      const btn = document.getElementById('hud-rec-btn');
+      btn.classList.toggle('recording', state.recording);
+      if (state.recording) {
+        state.recSeconds = 0;
+        document.getElementById('hud-rec-label').textContent = '00:00';
+        recTimer = setInterval(() => {
+          state.recSeconds += 1;
+          document.getElementById('hud-rec-label').textContent = formatDuration(state.recSeconds);
+          renderStage();
+        }, 1000);
+      } else {
+        clearInterval(recTimer);
+        document.getElementById('hud-rec-label').textContent = 'Rec';
+      }
+      renderStage();
+    });
+
+    document.getElementById('hud-quality-btn').addEventListener('click', () => {
+      state.quality = state.quality === 'HD' ? 'SD' : 'HD';
+      document.getElementById('hud-quality-btn').textContent = state.quality;
+      document.getElementById('tb-cam-res').textContent = state.quality === 'HD' ? '1080p' : '480p';
+      updateSidebarCameraRows();
+    });
+
+    // Inspector tabs
+    document.getElementById('tab-ptz-btn').addEventListener('click', () => {
+      document.getElementById('tab-ptz-btn').classList.add('active');
+      document.getElementById('tab-imaging-btn').classList.remove('active');
+      document.getElementById('panel-ptz').classList.remove('hidden');
+      document.getElementById('panel-imaging').classList.add('hidden');
+    });
+    document.getElementById('tab-imaging-btn').addEventListener('click', () => {
+      document.getElementById('tab-imaging-btn').classList.add('active');
+      document.getElementById('tab-ptz-btn').classList.remove('active');
+      document.getElementById('panel-imaging').classList.remove('hidden');
+      document.getElementById('panel-ptz').classList.add('hidden');
+    });
+
+    // PTZ interactions
+    document.querySelectorAll('[data-ptz]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const dir = btn.dataset.ptz;
+        if (dir === 'left') state.panOffset = Math.min(6, state.panOffset + 2);
+        if (dir === 'right') state.panOffset = Math.max(-6, state.panOffset - 2);
+        if (dir === 'up') state.tiltOffset = Math.min(6, state.tiltOffset + 2);
+        if (dir === 'down') state.tiltOffset = Math.max(-6, state.tiltOffset - 2);
+        if (dir === 'zoom-in') state.zoomFactor = Math.min(1.6, +(state.zoomFactor + 0.15).toFixed(2));
+        if (dir === 'zoom-out') state.zoomFactor = Math.max(1, +(state.zoomFactor - 0.15).toFixed(2));
+        redrawAllCanvases();
+      });
+    });
+
+    document.getElementById('ptz-speed').addEventListener('input', (e) => {
+      document.getElementById('ptz-speed-val').textContent = `${e.target.value}%`;
+    });
+
+    document.querySelectorAll('[data-preset]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('[data-preset]').forEach(p => p.classList.remove('active'));
+        btn.classList.add('active');
+        const idx = Number(btn.dataset.preset);
+        state.panOffset = (idx - 2.5) * -2;
+        state.tiltOffset = 0;
+        state.zoomFactor = idx === 4 ? 1 : 1.15;
+        redrawAllCanvases();
+      });
+    });
+
+    document.getElementById('patrol-btn').addEventListener('click', () => {
+      state.patrol = !state.patrol;
+      document.getElementById('patrol-btn').classList.toggle('active', state.patrol);
+      document.getElementById('patrol-state').textContent = state.patrol ? 'Running' : 'Off';
+    });
+
+    // Imaging controls
+    document.querySelectorAll('[data-ir]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.ir = btn.dataset.ir;
+        document.querySelectorAll('[data-ir]').forEach(b => b.classList.toggle('active', b.dataset.ir === state.ir));
+        redrawAllCanvases();
+      });
+    });
+
+    [['img-bright', 'bright', 'img-bright-val'],
+     ['img-contrast', 'contrast', 'img-contrast-val'],
+     ['img-sat', 'sat', 'img-sat-val'],
+     ['img-sharp', 'sharp', 'img-sharp-val']].forEach(([id, prop, valId]) => {
+      document.getElementById(id).addEventListener('input', (e) => {
+        state[prop] = Number(e.target.value);
+        document.getElementById(valId).textContent = e.target.value;
+        redrawAllCanvases();
+      });
+    });
+
+    // Playback timeline scrub
+    function updatePlaybackTime(pct) {
+      state.pbPct = Math.max(0, Math.min(100, pct));
+      document.getElementById('tl-playhead').style.left = `${state.pbPct}%`;
+      document.getElementById('timeline-track').setAttribute('aria-valuenow', String(Math.round(state.pbPct)));
+      const totalMinutes = Math.round((state.pbPct / 100) * 1440);
+      const hh = String(Math.floor(totalMinutes / 60)).padStart(2, '0');
+      const mm = String(totalMinutes % 60).padStart(2, '0');
+      document.getElementById('pb-time').textContent = `${hh}:${mm}:08`;
+    }
+
+    document.getElementById('timeline-track').addEventListener('click', (e) => {
+      const rect = e.currentTarget.getBoundingClientRect();
+      const pct = ((e.clientX - rect.left) / rect.width) * 100;
+      updatePlaybackTime(pct);
+    });
+
+    document.getElementById('pb-back-btn').addEventListener('click', () => updatePlaybackTime(state.pbPct - 3));
+    document.getElementById('pb-fwd-btn').addEventListener('click', () => updatePlaybackTime(state.pbPct + 3));
+    document.getElementById('pb-speed-btn').addEventListener('click', () => {
+      state.pbSpeedIdx = (state.pbSpeedIdx + 1) % PB_SPEEDS.length;
+      document.getElementById('pb-speed-btn').textContent = PB_SPEEDS[state.pbSpeedIdx];
+    });
+    document.getElementById('pb-play-btn').addEventListener('click', () => {
+      state.pbPlaying = !state.pbPlaying;
+      const icon = document.getElementById('pb-play-icon');
+      icon.innerHTML = state.pbPlaying
+        ? '<rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect>'
+        : '<polygon points="6 4 20 12 6 20 6 4"></polygon>';
+    });
+
+    // Keyboard shortcuts
+    window.addEventListener('keydown', (e) => {
+      if (e.target.tagName === 'INPUT') return;
+      if (e.key === '1') setStyle('noir');
+      if (e.key === '2') setStyle('charcoal');
+      if (e.key === '3') setStyle('studio');
+      if (e.key === 't' || e.key === 'T') setTheme(state.theme === 'dark' ? 'light' : 'dark');
+    });
+
+    window.addEventListener('resize', redrawAllCanvases);
+
+    // Live OSD clock tick
+    setInterval(() => {
+      const clockText = formatClock();
+      document.querySelectorAll('.tile-osd .osd-chip').forEach(chip => {
+        const spans = chip.querySelectorAll('span');
+        if (spans.length >= 3) spans[2].textContent = clockText;
+      });
+    }, 1000);
+
+    syncThemeAttrs();
+    renderStage();
+  </script>
+</body>
+</html>
