@@ -47,6 +47,12 @@ pub fn run() {
             commands::ptz::ptz_delete_tour,
             commands::ptz::ptz_tour_start,
             commands::ptz::ptz_tour_stop,
+            commands::imaging::imaging_get,
+            commands::imaging::imaging_set,
+            commands::imaging::imaging_reset,
+            commands::imaging::device_get_info,
+            commands::imaging::device_sync_time,
+            commands::imaging::device_reboot,
         ])
         .build(tauri::generate_context!())
         .expect("error while building SeeSeeTV");

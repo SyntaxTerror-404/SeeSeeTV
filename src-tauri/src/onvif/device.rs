@@ -1,14 +1,31 @@
-use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, Utc};
+use chrono::{DateTime, Datelike, NaiveDate, NaiveDateTime, NaiveTime, Timelike, Utc};
 use roxmltree::Document;
+use serde::{Deserialize, Serialize};
 
 use crate::error::AppError;
-use crate::onvif::soap::{child_text, find_all, find_descendant, SoapClient};
+use crate::onvif::soap::{child_text, child_text_recursive, find_all, find_descendant, SoapClient};
 
 const SOAP_GET_TIME_ACTION: &str =
     "http://www.onvif.org/ver10/device/wsdl/GetSystemDateAndTime";
+const SOAP_SET_TIME_ACTION: &str =
+    "http://www.onvif.org/ver10/device/wsdl/SetSystemDateAndTime";
+const SOAP_GET_DEVICE_INFO_ACTION: &str =
+    "http://www.onvif.org/ver10/device/wsdl/GetDeviceInformation";
+const SOAP_SYSTEM_REBOOT_ACTION: &str =
+    "http://www.onvif.org/ver10/device/wsdl/SystemReboot";
 const SOAP_GET_SERVICES_ACTION: &str = "http://www.onvif.org/ver10/device/wsdl/GetServices";
 const SOAP_GET_CAPABILITIES_ACTION: &str =
     "http://www.onvif.org/ver10/device/wsdl/GetCapabilities";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceInformationDto {
+    pub manufacturer: String,
+    pub model: String,
+    pub firmware_version: String,
+    pub serial_number: String,
+    pub hardware_id: String,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct OnvifEndpoints {
@@ -82,6 +99,94 @@ pub fn parse_system_date_and_time(xml: &str) -> Result<DateTime<Utc>, AppError> 
         NaiveDateTime::new(date, time),
         Utc,
     ))
+}
+
+pub async fn get_device_information(
+    soap: &SoapClient,
+    xaddr: &str,
+    security_header: Option<&str>,
+) -> Result<DeviceInformationDto, AppError> {
+    let xml = soap
+        .post_soap(
+            xaddr,
+            SOAP_GET_DEVICE_INFO_ACTION,
+            "<tds:GetDeviceInformation/>",
+            security_header,
+        )
+        .await?;
+    parse_device_information(&xml)
+}
+
+pub fn parse_device_information(xml: &str) -> Result<DeviceInformationDto, AppError> {
+    let doc = Document::parse(xml)
+        .map_err(|e| AppError::Onvif(format!("Invalid GetDeviceInformation XML: {e}")))?;
+    let root = doc.root_element();
+    Ok(DeviceInformationDto {
+        manufacturer: child_text_recursive(root, "Manufacturer")
+            .unwrap_or_default()
+            .to_string(),
+        model: child_text_recursive(root, "Model")
+            .unwrap_or_default()
+            .to_string(),
+        firmware_version: child_text_recursive(root, "FirmwareVersion")
+            .unwrap_or_default()
+            .to_string(),
+        serial_number: child_text_recursive(root, "SerialNumber")
+            .unwrap_or_default()
+            .to_string(),
+        hardware_id: child_text_recursive(root, "HardwareId")
+            .unwrap_or_default()
+            .to_string(),
+    })
+}
+
+pub fn build_set_system_date_and_time_body(utc: DateTime<Utc>) -> String {
+    format!(
+        r#"<tds:SetSystemDateAndTime><tds:DateTimeType>Manual</tds:DateTimeType><tds:DaylightSavings>false</tds:DaylightSavings><tds:TimeZone><tt:TZ>UTC0</tt:TZ></tds:TimeZone><tds:UTCDateTime><tt:Time><tt:Hour>{}</tt:Hour><tt:Minute>{}</tt:Minute><tt:Second>{}</tt:Second></tt:Time><tt:Date><tt:Year>{}</tt:Year><tt:Month>{}</tt:Month><tt:Day>{}</tt:Day></tt:Date></tds:UTCDateTime></tds:SetSystemDateAndTime>"#,
+        utc.hour(),
+        utc.minute(),
+        utc.second(),
+        utc.year(),
+        utc.month(),
+        utc.day(),
+    )
+}
+
+pub async fn set_system_date_and_time(
+    soap: &SoapClient,
+    xaddr: &str,
+    security_header: Option<&str>,
+    utc: DateTime<Utc>,
+) -> Result<(), AppError> {
+    let body = build_set_system_date_and_time_body(utc);
+    soap.post_soap(xaddr, SOAP_SET_TIME_ACTION, &body, security_header)
+        .await?;
+    Ok(())
+}
+
+pub async fn system_reboot(
+    soap: &SoapClient,
+    xaddr: &str,
+    security_header: Option<&str>,
+) -> Result<String, AppError> {
+    let xml = soap
+        .post_soap(
+            xaddr,
+            SOAP_SYSTEM_REBOOT_ACTION,
+            "<tds:SystemReboot/>",
+            security_header,
+        )
+        .await?;
+    parse_system_reboot(&xml)
+}
+
+pub fn parse_system_reboot(xml: &str) -> Result<String, AppError> {
+    let doc = Document::parse(xml)
+        .map_err(|e| AppError::Onvif(format!("Invalid SystemReboot XML: {e}")))?;
+    Ok(child_text_recursive(doc.root_element(), "Message")
+        .filter(|s| !s.is_empty())
+        .unwrap_or("Rebooting device")
+        .to_string())
 }
 
 pub async fn get_services_or_capabilities(
@@ -177,9 +282,12 @@ pub fn parse_get_capabilities(xml: &str) -> Result<OnvifEndpoints, AppError> {
 
 #[cfg(test)]
 mod tests {
-    use chrono::{Datelike, Timelike};
+    use chrono::{Datelike, TimeZone, Timelike, Utc};
 
-    use super::{parse_get_capabilities, parse_get_services, parse_system_date_and_time};
+    use super::{
+        build_set_system_date_and_time_body, parse_device_information, parse_get_capabilities,
+        parse_get_services, parse_system_date_and_time, parse_system_reboot,
+    };
 
     #[test]
     fn parses_system_date_and_time_utc() {
@@ -236,5 +344,38 @@ mod tests {
         );
         assert!(ep.has_ptz);
         assert!(!ep.has_profile_g);
+    }
+
+    #[test]
+    fn parses_device_information_and_reboot_and_builds_utc_time_sync() {
+        let info_xml = r#"<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope">
+          <s:Body><tds:GetDeviceInformationResponse xmlns:tds="http://www.onvif.org/ver10/device/wsdl">
+            <tds:Manufacturer>Reolink</tds:Manufacturer>
+            <tds:Model>RLC-823A</tds:Model>
+            <tds:FirmwareVersion>v3.1.0.2145</tds:FirmwareVersion>
+            <tds:SerialNumber>9527000112233</tds:SerialNumber>
+            <tds:HardwareId>IPC_523128M8MP</tds:HardwareId>
+          </tds:GetDeviceInformationResponse></s:Body>
+        </s:Envelope>"#;
+        let info = parse_device_information(info_xml).unwrap();
+        assert_eq!(info.manufacturer, "Reolink");
+        assert_eq!(info.model, "RLC-823A");
+        assert_eq!(info.firmware_version, "v3.1.0.2145");
+        assert_eq!(info.serial_number, "9527000112233");
+        assert_eq!(info.hardware_id, "IPC_523128M8MP");
+
+        let utc = Utc.with_ymd_and_hms(2026, 12, 14, 7, 15, 30).unwrap();
+        let sync_body = build_set_system_date_and_time_body(utc);
+        assert!(sync_body.contains("<tds:DateTimeType>Manual</tds:DateTimeType>"));
+        assert!(sync_body.contains("<tt:TZ>UTC0</tt:TZ>"));
+        assert!(sync_body.contains("<tt:Year>2026</tt:Year><tt:Month>12</tt:Month><tt:Day>14</tt:Day>"));
+        assert!(sync_body.contains("<tt:Hour>7</tt:Hour><tt:Minute>15</tt:Minute><tt:Second>30</tt:Second>"));
+
+        let reboot_xml = r#"<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope">
+          <s:Body><tds:SystemRebootResponse xmlns:tds="http://www.onvif.org/ver10/device/wsdl">
+            <tds:Message>Rebooting in 1 second</tds:Message>
+          </tds:SystemRebootResponse></s:Body>
+        </s:Envelope>"#;
+        assert_eq!(parse_system_reboot(reboot_xml).unwrap(), "Rebooting in 1 second");
     }
 }

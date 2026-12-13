@@ -1,6 +1,7 @@
 pub mod auth;
 pub mod device;
 pub mod discovery;
+pub mod imaging;
 pub mod media;
 pub mod ptz;
 pub mod soap;
@@ -36,11 +37,19 @@ pub struct DeviceTarget {
     pub auth: Option<String>,
 }
 
+#[derive(Debug, Clone)]
+struct CachedImaging {
+    options: imaging::ImagingOptions,
+    defaults: imaging::ImagingSettingsDto,
+}
+
 pub struct OnvifClientContext {
     pub db: Arc<Database>,
     pub credentials: Arc<dyn CredentialStore>,
     pub soap: soap::SoapClient,
     clock_offsets: Mutex<HashMap<String, Duration>>,
+    video_source_tokens: Mutex<HashMap<String, String>>,
+    imaging_cache: Mutex<HashMap<String, CachedImaging>>,
 }
 
 impl OnvifClientContext {
@@ -50,6 +59,8 @@ impl OnvifClientContext {
             credentials,
             soap: soap::SoapClient::new(),
             clock_offsets: Mutex::new(HashMap::new()),
+            video_source_tokens: Mutex::new(HashMap::new()),
+            imaging_cache: Mutex::new(HashMap::new()),
         }
     }
 
@@ -123,6 +134,193 @@ impl OnvifClientContext {
             auth,
             profile_token,
         })
+    }
+
+    pub async fn resolve_imaging_target(
+        &self,
+        camera_id: &str,
+    ) -> Result<(String, Option<String>, String), AppError> {
+        let camera = self.get_camera(camera_id)?;
+        let imaging_xaddr = camera
+            .capabilities
+            .imaging_xaddr
+            .clone()
+            .or_else(|| camera.xaddr.clone())
+            .ok_or_else(|| {
+                AppError::Onvif("Camera does not advertise an ONVIF Imaging service".into())
+            })?;
+        let auth = self.auth_header_for_camera(&camera).await?;
+
+        if let Some(tok) = self
+            .video_source_tokens
+            .lock()
+            .await
+            .get(camera_id)
+            .cloned()
+            .or_else(|| camera.capabilities.video_source_token.clone())
+        {
+            return Ok((imaging_xaddr, auth, tok));
+        }
+
+        let media_xaddr = camera
+            .capabilities
+            .media_xaddr
+            .clone()
+            .or_else(|| camera.xaddr.clone())
+            .ok_or_else(|| {
+                AppError::Onvif("Camera does not advertise an ONVIF Media service".into())
+            })?;
+
+        let mut resolved = None;
+        if let Ok(sources) =
+            media::get_video_sources(&self.soap, &media_xaddr, auth.as_deref()).await
+        {
+            resolved = sources.into_iter().next();
+        }
+        if resolved.is_none() {
+            if let Ok(parsed) =
+                media::get_profiles(&self.soap, &media_xaddr, auth.as_deref()).await
+            {
+                resolved = parsed.video_source_token;
+            }
+        }
+
+        let token = resolved.ok_or_else(|| {
+            AppError::Onvif("Unable to resolve ONVIF VideoSourceToken for Imaging".into())
+        })?;
+        self.video_source_tokens
+            .lock()
+            .await
+            .insert(camera_id.to_string(), token.clone());
+        Ok((imaging_xaddr, auth, token))
+    }
+
+    async fn ensure_imaging_cached(
+        &self,
+        camera_id: &str,
+        imaging_xaddr: &str,
+        auth: Option<&str>,
+        video_source_token: &str,
+    ) -> Result<CachedImaging, AppError> {
+        if let Some(cached) = self.imaging_cache.lock().await.get(camera_id).cloned() {
+            return Ok(cached);
+        }
+        let options =
+            imaging::get_options(&self.soap, imaging_xaddr, auth, video_source_token)
+                .await
+                .unwrap_or_default();
+        let defaults = imaging::get_imaging_settings(
+            &self.soap,
+            imaging_xaddr,
+            auth,
+            video_source_token,
+            &options,
+        )
+        .await?;
+        let cached = CachedImaging { options, defaults };
+        self.imaging_cache
+            .lock()
+            .await
+            .insert(camera_id.to_string(), cached.clone());
+        Ok(cached)
+    }
+
+    pub async fn get_imaging_state(
+        &self,
+        camera_id: &str,
+    ) -> Result<imaging::ImagingStateDto, AppError> {
+        let (xaddr, auth, vst) = self.resolve_imaging_target(camera_id).await?;
+        let cached = self
+            .ensure_imaging_cached(camera_id, &xaddr, auth.as_deref(), &vst)
+            .await?;
+        let settings = imaging::get_imaging_settings(
+            &self.soap,
+            &xaddr,
+            auth.as_deref(),
+            &vst,
+            &cached.options,
+        )
+        .await?;
+        Ok(imaging::ImagingStateDto {
+            camera_id: camera_id.to_string(),
+            settings,
+            defaults: cached.defaults,
+        })
+    }
+
+    pub async fn set_imaging(
+        &self,
+        camera_id: &str,
+        patch: imaging::ImagingPatchDto,
+    ) -> Result<imaging::ImagingSettingsDto, AppError> {
+        let (xaddr, auth, vst) = self.resolve_imaging_target(camera_id).await?;
+        let cached = self
+            .ensure_imaging_cached(camera_id, &xaddr, auth.as_deref(), &vst)
+            .await?;
+        imaging::set_imaging_settings(
+            &self.soap,
+            &xaddr,
+            auth.as_deref(),
+            &vst,
+            &patch,
+            &cached.options,
+        )
+        .await?;
+        imaging::get_imaging_settings(&self.soap, &xaddr, auth.as_deref(), &vst, &cached.options)
+            .await
+    }
+
+    pub async fn reset_imaging(
+        &self,
+        camera_id: &str,
+    ) -> Result<imaging::ImagingSettingsDto, AppError> {
+        let (xaddr, auth, vst) = self.resolve_imaging_target(camera_id).await?;
+        let defaults = match self.imaging_cache.lock().await.get(camera_id).cloned() {
+            Some(c) => c.defaults,
+            None => imaging::ImagingSettingsDto::default(),
+        };
+        let options = match self.imaging_cache.lock().await.get(camera_id).cloned() {
+            Some(c) => c.options,
+            None => imaging::get_options(&self.soap, &xaddr, auth.as_deref(), &vst)
+                .await
+                .unwrap_or_default(),
+        };
+        let patch = imaging::ImagingPatchDto {
+            ir: Some(defaults.ir),
+            brightness: Some(defaults.brightness),
+            contrast: Some(defaults.contrast),
+            saturation: Some(defaults.saturation),
+            sharpness: Some(defaults.sharpness),
+        };
+        imaging::set_imaging_settings(&self.soap, &xaddr, auth.as_deref(), &vst, &patch, &options)
+            .await?;
+        Ok(defaults)
+    }
+
+    pub async fn get_device_info(
+        &self,
+        camera_id: &str,
+    ) -> Result<device::DeviceInformationDto, AppError> {
+        let target = self.resolve_device_target(camera_id).await?;
+        device::get_device_information(&self.soap, &target.xaddr, target.auth.as_deref()).await
+    }
+
+    pub async fn sync_device_time(&self, camera_id: &str) -> Result<(), AppError> {
+        let target = self.resolve_device_target(camera_id).await?;
+        device::set_system_date_and_time(
+            &self.soap,
+            &target.xaddr,
+            target.auth.as_deref(),
+            Utc::now(),
+        )
+        .await?;
+        self.invalidate_clock_offset(camera_id).await;
+        Ok(())
+    }
+
+    pub async fn reboot_device(&self, camera_id: &str) -> Result<String, AppError> {
+        let target = self.resolve_device_target(camera_id).await?;
+        device::system_reboot(&self.soap, &target.xaddr, target.auth.as_deref()).await
     }
 }
 
@@ -346,13 +544,25 @@ pub async fn probe_camera(input: ProbeCameraInput) -> Result<ProbeCameraResult, 
 
     let (preferred, substream) = media::select_preferred_profiles(&parsed_profiles.profiles);
 
+    let auth_header = make_auth();
+    let device_info =
+        device::get_device_information(&soap, &xaddr, auth_header.as_deref())
+            .await
+            .ok();
+    let model = device_info
+        .as_ref()
+        .map(|d| d.model.trim())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("ONVIF Camera")
+        .to_string();
+
     Ok(ProbeCameraResult {
         ip: ip.clone(),
         onvif_port: resolved_port,
         xaddr: Some(xaddr),
         rtsp_url: None,
         name: ip,
-        model: "ONVIF Camera".into(),
+        model,
         capabilities: CameraCapabilitiesDto {
             has_ptz: endpoints.has_ptz || parsed_profiles.has_ptz,
             has_audio: parsed_profiles.has_audio,
@@ -361,7 +571,7 @@ pub async fn probe_camera(input: ProbeCameraInput) -> Result<ProbeCameraResult, 
             ptz_xaddr: endpoints.ptz_xaddr,
             imaging_xaddr: endpoints.imaging_xaddr,
             replay_xaddr: endpoints.replay_xaddr,
-            video_source_token: None,
+            video_source_token: parsed_profiles.video_source_token,
         },
         profiles: parsed_profiles.profiles,
         preferred_profile_token: preferred,

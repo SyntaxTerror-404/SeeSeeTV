@@ -9,12 +9,15 @@ use crate::onvif::soap::{
 
 const SOAP_GET_PROFILES_ACTION: &str = "http://www.onvif.org/ver10/media/wsdl/GetProfiles";
 const SOAP_GET_STREAM_URI_ACTION: &str = "http://www.onvif.org/ver10/media/wsdl/GetStreamUri";
+const SOAP_GET_VIDEO_SOURCES_ACTION: &str =
+    "http://www.onvif.org/ver10/media/wsdl/GetVideoSources";
 
 #[derive(Debug, Clone)]
 pub struct ParsedProfiles {
     pub profiles: Vec<CameraProfileDto>,
     pub has_ptz: bool,
     pub has_audio: bool,
+    pub video_source_token: Option<String>,
 }
 
 fn normalize_codec(raw: &str) -> String {
@@ -55,12 +58,21 @@ pub fn parse_get_profiles(xml: &str) -> Result<ParsedProfiles, AppError> {
     let mut profiles = Vec::new();
     let mut has_ptz = false;
     let mut has_audio = false;
+    let mut video_source_token: Option<String> = None;
 
     for profile in find_all(doc.root_element(), "Profiles") {
         let Some(token) = attr_ignore_ns(profile, "token") else {
             continue;
         };
         let name = child_text(profile, "Name").unwrap_or(token).to_string();
+
+        if video_source_token.is_none() {
+            if let Some(vsc) = find_descendant(profile, "VideoSourceConfiguration") {
+                if let Some(src_tok) = child_text(vsc, "SourceToken").filter(|s| !s.is_empty()) {
+                    video_source_token = Some(src_tok.to_string());
+                }
+            }
+        }
 
         if find_descendant(profile, "PTZConfiguration").is_some() {
             has_ptz = true;
@@ -110,7 +122,40 @@ pub fn parse_get_profiles(xml: &str) -> Result<ParsedProfiles, AppError> {
         profiles,
         has_ptz,
         has_audio,
+        video_source_token,
     })
+}
+
+pub async fn get_video_sources(
+    soap: &SoapClient,
+    media_xaddr: &str,
+    security_header: Option<&str>,
+) -> Result<Vec<String>, AppError> {
+    let xml = soap
+        .post_soap(
+            media_xaddr,
+            SOAP_GET_VIDEO_SOURCES_ACTION,
+            "<trt:GetVideoSources/>",
+            security_header,
+        )
+        .await?;
+    parse_video_sources(&xml)
+}
+
+pub fn parse_video_sources(xml: &str) -> Result<Vec<String>, AppError> {
+    let doc = Document::parse(xml)
+        .map_err(|e| AppError::Onvif(format!("Invalid GetVideoSources XML: {e}")))?;
+
+    let mut tokens = Vec::new();
+    for vs in find_all(doc.root_element(), "VideoSources") {
+        if let Some(token) = attr_ignore_ns(vs, "token")
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            tokens.push(token.to_string());
+        }
+    }
+    Ok(tokens)
 }
 
 pub async fn get_stream_uri(
@@ -173,7 +218,9 @@ pub fn select_preferred_profiles(
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_get_profiles, parse_stream_uri, select_preferred_profiles};
+    use super::{
+        parse_get_profiles, parse_stream_uri, parse_video_sources, select_preferred_profiles,
+    };
 
     #[test]
     fn parses_profiles_and_selects_main_and_h264_substream() {
@@ -181,6 +228,9 @@ mod tests {
           <s:Body><trt:GetProfilesResponse xmlns:trt="http://www.onvif.org/ver10/media/wsdl" xmlns:tt="http://www.onvif.org/ver10/schema">
             <trt:Profiles token="profile_1" fixed="true">
               <tt:Name>mainStream</tt:Name>
+              <tt:VideoSourceConfiguration token="vsc_1">
+                <tt:SourceToken>VideoSource_1</tt:SourceToken>
+              </tt:VideoSourceConfiguration>
               <tt:VideoEncoderConfiguration>
                 <tt:Encoding>H265</tt:Encoding>
                 <tt:Resolution><tt:Width>2560</tt:Width><tt:Height>1440</tt:Height></tt:Resolution>
@@ -203,6 +253,7 @@ mod tests {
         let parsed = parse_get_profiles(xml).unwrap();
         assert!(parsed.has_ptz);
         assert!(parsed.has_audio);
+        assert_eq!(parsed.video_source_token.as_deref(), Some("VideoSource_1"));
         assert_eq!(parsed.profiles.len(), 2);
         assert_eq!(parsed.profiles[0].codec, "H265");
         assert_eq!(parsed.profiles[1].codec, "H264");
@@ -210,6 +261,16 @@ mod tests {
         let (pref, sub) = select_preferred_profiles(&parsed.profiles);
         assert_eq!(pref.as_deref(), Some("profile_1"));
         assert_eq!(sub.as_deref(), Some("profile_2"));
+    }
+
+    #[test]
+    fn parses_video_sources_tokens() {
+        let xml = r#"<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope">
+          <s:Body><trt:GetVideoSourcesResponse xmlns:trt="http://www.onvif.org/ver10/media/wsdl">
+            <trt:VideoSources token="vs_0"/>
+          </trt:GetVideoSourcesResponse></s:Body>
+        </s:Envelope>"#;
+        assert_eq!(parse_video_sources(xml).unwrap(), vec!["vs_0".to_string()]);
     }
 
     #[test]
