@@ -1,0 +1,184 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import { app } from '../../stores/app.svelte';
+  import Icon from '../icons/Icon.svelte';
+  import VideoTile from './VideoTile.svelte';
+
+  let nowText = $state('');
+
+  function updateClock() {
+    const d = new Date();
+    const p = (n: number) => String(n).padStart(2, '0');
+    nowText = `2026-12-13 ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+  }
+
+  function formatDuration(sec: number): string {
+    const m = String(Math.floor(sec / 60)).padStart(2, '0');
+    const s = String(sec % 60).padStart(2, '0');
+    return `${m}:${s}`;
+  }
+
+  onMount(() => {
+    updateClock();
+    const id = setInterval(updateClock, 1000);
+    return () => clearInterval(id);
+  });
+
+  let stripCameras = $derived(app.cameras.filter((c) => c.id !== app.activeCameraId).slice(0, 3));
+</script>
+
+<div class="group relative flex min-w-0 flex-1 flex-col bg-[var(--bg-stage)]">
+  {#if app.layout === 'focus'}
+    <div class="grid h-full w-full grid-cols-[1fr_220px] gap-0.5 bg-black">
+      <VideoTile camera={app.activeCamera} {nowText} />
+      <div class="grid grid-rows-3 gap-0.5 bg-black">
+        {#each stripCameras as cam (cam.id)}
+          <VideoTile camera={cam} compact={true} {nowText} />
+        {/each}
+      </div>
+    </div>
+  {:else}
+    <div
+      class="grid h-full w-full gap-0.5 bg-black {app.layout === '1x2'
+        ? 'grid-cols-2 grid-rows-1'
+        : app.layout === '2x2'
+          ? 'grid-cols-2 grid-rows-2'
+          : app.layout === '3x3'
+            ? 'grid-cols-3 grid-rows-3'
+            : 'grid-cols-1 grid-rows-1'}"
+    >
+      {#each app.visibleCameras as cam (cam.id)}
+        <VideoTile
+          camera={cam}
+          selected={app.layout !== '1x1' && cam.id === app.activeCameraId}
+          {nowText}
+        />
+      {/each}
+    </div>
+  {/if}
+
+  <!-- Snapshot Toast -->
+  {#if app.snapshotToastVisible}
+    <div
+      class="absolute top-3 right-3 z-20 flex items-center gap-2.5 rounded-[var(--r-panel)] border border-[var(--border-strong)] bg-[var(--hud-bg)] px-3 py-2 text-[12px] text-[var(--ink-primary)] shadow-[var(--hud-shadow)] backdrop-blur-md"
+    >
+      <span class="tabular">Saved {app.snapshotFilename}</span>
+      <button
+        type="button"
+        onclick={() => app.dismissSnapshotToast()}
+        class="rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] font-medium hover:bg-[var(--bg-hover)]"
+      >
+        Copy
+      </button>
+      <button
+        type="button"
+        onclick={() => app.dismissSnapshotToast()}
+        class="rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] font-medium hover:bg-[var(--bg-hover)]"
+      >
+        Folder
+      </button>
+    </div>
+  {/if}
+
+  <!-- Always-on-Top PiP Preview -->
+  {#if app.pipOpen}
+    <div
+      class="absolute right-3.5 bottom-16 z-20 aspect-video w-[240px] overflow-hidden rounded-[var(--r-panel)] border border-[var(--border-strong)] bg-black shadow-[var(--hud-shadow)]"
+    >
+      <VideoTile camera={app.activeCamera} compact={true} {nowText} />
+      <button
+        type="button"
+        onclick={() => app.togglePip()}
+        aria-label="Close Mini-Player"
+        class="absolute top-2 right-2 flex h-6 w-6 items-center justify-center rounded-[var(--r-ctrl)] border border-white/20 bg-black/80 text-white hover:bg-black"
+      >
+        <Icon name="close" size={12} />
+      </button>
+    </div>
+  {/if}
+
+  <!-- Auto-Hiding Hover HUD -->
+  {#if app.mode === 'live'}
+    <div
+      class="absolute bottom-3.5 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-[var(--r-hud)] border border-[var(--border-strong)] bg-[var(--hud-bg)] p-1.5 shadow-[var(--hud-shadow)] backdrop-blur-md transition-opacity duration-150 group-hover:opacity-100 {app.talkActive || app.recording
+        ? 'opacity-100'
+        : 'opacity-90 group-hover:opacity-100'}"
+    >
+      <button
+        type="button"
+        onclick={() => app.toggleInspector()}
+        class="inline-flex h-[30px] items-center gap-1.5 rounded-[var(--r-ctrl)] px-2.5 text-[12px] font-medium transition-colors duration-150 {app.inspectorOpen
+          ? 'bg-[var(--invert-bg)] text-[var(--invert-ink)]'
+          : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'}"
+      >
+        <Icon name="ptz" size={13} />
+        <span>PTZ</span>
+      </button>
+
+      <button
+        type="button"
+        onclick={() => app.toggleTalk()}
+        class="inline-flex h-[30px] items-center gap-1.5 rounded-[var(--r-ctrl)] px-2.5 text-[12px] font-medium transition-colors duration-150 {app.talkActive
+          ? 'bg-[var(--status-rec)] text-white'
+          : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'}"
+      >
+        <Icon name="mic" size={13} />
+        <span>{app.talkActive ? 'LIVE' : 'Talk'}</span>
+      </button>
+
+      <button
+        type="button"
+        onclick={() => app.toggleMute()}
+        aria-label={app.muted ? 'Unmute' : 'Mute'}
+        class="inline-flex h-[30px] items-center justify-center rounded-[var(--r-ctrl)] px-2 transition-colors duration-150 {app.muted
+          ? 'bg-[var(--invert-bg)] text-[var(--invert-ink)]'
+          : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'}"
+      >
+        <Icon name={app.muted ? 'mute' : 'volume'} size={13} />
+      </button>
+
+      <div class="mx-0.5 h-[18px] w-px bg-[var(--border-subtle)]"></div>
+
+      <button
+        type="button"
+        onclick={() => app.captureSnapshot()}
+        aria-label="Snapshot"
+        title="Snapshot (Ctrl+S)"
+        class="inline-flex h-[30px] items-center justify-center rounded-[var(--r-ctrl)] px-2 text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+      >
+        <Icon name="camera" size={13} />
+      </button>
+
+      <button
+        type="button"
+        onclick={() => app.toggleRecord()}
+        title="Record Clip (Ctrl+R)"
+        class="tabular inline-flex h-[30px] items-center gap-1.5 rounded-[var(--r-ctrl)] px-2.5 text-[12px] font-medium transition-colors duration-150 {app.recording
+          ? 'bg-[var(--status-rec)] text-white'
+          : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'}"
+      >
+        <Icon name="record" size={12} />
+        <span>{app.recording ? formatDuration(app.recordingSeconds) : 'Rec'}</span>
+      </button>
+
+      <div class="mx-0.5 h-[18px] w-px bg-[var(--border-subtle)]"></div>
+
+      <button
+        type="button"
+        onclick={() => app.toggleQuality()}
+        class="tabular inline-flex h-[26px] items-center justify-center rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[11px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+      >
+        {app.activeCamera.quality}
+      </button>
+
+      <button
+        type="button"
+        onclick={() => app.toggleFullscreen()}
+        aria-label="Fullscreen"
+        class="inline-flex h-[30px] items-center justify-center rounded-[var(--r-ctrl)] px-2 text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+      >
+        <Icon name="fullscreen" size={13} />
+      </button>
+    </div>
+  {/if}
+</div>

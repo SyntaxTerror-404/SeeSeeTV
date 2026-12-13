@@ -1,0 +1,104 @@
+<script lang="ts">
+  import { app } from '../../stores/app.svelte';
+  import Icon from '../icons/Icon.svelte';
+</script>
+
+<header
+  class="flex min-h-[42px] shrink-0 items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-shell)] py-2 pl-3.5 pr-2.5"
+>
+  <div class="flex items-center gap-2">
+    <div class="flex items-center gap-2 text-[13px] font-semibold tracking-[-0.01em] text-[var(--ink-primary)]">
+      <Icon name="aperture" size={14} />
+      <span>SeeSeeTV</span>
+    </div>
+  </div>
+
+  <div class="flex items-center">
+    <div
+      class="inline-flex items-center gap-0.5 rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1"
+      role="group"
+      aria-label="Stream mode"
+    >
+      <button
+        type="button"
+        onclick={() => app.setMode('live')}
+        class="rounded-[var(--r-ctrl)] px-2.5 py-1 text-[12px] font-medium transition-colors duration-150 {app.mode === 'live'
+          ? 'bg-[var(--invert-bg)] text-[var(--invert-ink)]'
+          : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'}"
+      >
+        Live
+      </button>
+      <button
+        type="button"
+        onclick={() => app.setMode('playback')}
+        class="rounded-[var(--r-ctrl)] px-2.5 py-1 text-[12px] font-medium transition-colors duration-150 {app.mode === 'playback'
+          ? 'bg-[var(--invert-bg)] text-[var(--invert-ink)]'
+          : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'}"
+      >
+        Playback
+      </button>
+    </div>
+  </div>
+
+  <div class="flex items-center gap-1">
+    <button
+      type="button"
+      onclick={() => app.togglePip()}
+      title="Mini-Player"
+      class="inline-flex h-[26px] items-center gap-1.5 rounded-[var(--r-ctrl)] px-2 text-[12px] font-medium transition-colors duration-150 {app.pipOpen
+        ? 'bg-[var(--invert-bg)] text-[var(--invert-ink)]'
+        : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'}"
+    >
+      <Icon name="pip" size={13} />
+      <span>PiP</span>
+    </button>
+
+    <button
+      type="button"
+      onclick={() => app.toggleSidebar()}
+      title="Toggle Sidebar"
+      aria-label="Toggle Sidebar"
+      class="inline-flex h-[26px] items-center justify-center rounded-[var(--r-ctrl)] px-2 transition-colors duration-150 {app.sidebarOpen
+        ? 'bg-[var(--invert-bg)] text-[var(--invert-ink)]'
+        : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'}"
+    >
+      <Icon name="sidebar" size={13} />
+    </button>
+
+    <button
+      type="button"
+      onclick={() => app.toggleInspector()}
+      title="Toggle Inspector"
+      aria-label="Toggle Inspector"
+      class="inline-flex h-[26px] items-center justify-center rounded-[var(--r-ctrl)] px-2 transition-colors duration-150 {app.inspectorOpen
+        ? 'bg-[var(--invert-bg)] text-[var(--invert-ink)]'
+        : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'}"
+    >
+      <Icon name="inspector" size={13} />
+    </button>
+
+    <div class="ml-1 flex items-center gap-0.5" aria-hidden="true">
+      <button
+        type="button"
+        tabindex={-1}
+        class="flex h-[26px] w-[32px] items-center justify-center rounded-[var(--r-ctrl)] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+      >
+        <Icon name="minimize" size={12} />
+      </button>
+      <button
+        type="button"
+        tabindex={-1}
+        class="flex h-[26px] w-[32px] items-center justify-center rounded-[var(--r-ctrl)] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+      >
+        <Icon name="maximize" size={12} />
+      </button>
+      <button
+        type="button"
+        tabindex={-1}
+        class="flex h-[26px] w-[32px] items-center justify-center rounded-[var(--r-ctrl)] text-[var(--ink-secondary)] hover:bg-[#C42B1C] hover:text-white"
+      >
+        <Icon name="close" size={12} />
+      </button>
+    </div>
+  </div>
+</header>
