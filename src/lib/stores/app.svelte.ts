@@ -7,8 +7,10 @@ import {
 import {
   onCameraHevcUnsupported,
   onCameraStatus,
+  setHostHevcSupport,
   streamSwitchProfile
 } from '../ipc/stream';
+import { probeHevcSupport } from '../media/hevcProbe';
 import type {
   CameraRecordDto,
   CameraStatusEvent,
@@ -263,6 +265,10 @@ class AppStore {
     const unlistenHevc = await onCameraHevcUnsupported((ev) => {
       this.hevcAlerts = { ...this.hevcAlerts, [ev.cameraId]: ev };
     });
+
+    const hevc = await probeHevcSupport();
+    this.hevcSupported = hevc.supported;
+    await setHostHevcSupport(hevc.supported).catch(() => {});
 
     await this.refreshCameras();
 

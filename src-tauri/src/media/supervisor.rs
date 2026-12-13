@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -11,7 +11,8 @@ use crate::media::bus::{MediaBus, VideoCodec};
 use crate::media::rtsp_client::{run_rtsp_ingest, RtspError};
 use crate::media::webrtc_bridge::{start_loopback_peer, WebRtcPeerHandle};
 use crate::models::{
-    CameraRecordDto, CameraStatusEvent, StreamStartResponse, StreamState, TransportProtocol,
+    CameraProfileDto, CameraRecordDto, CameraStatusEvent, HevcUnsupportedEvent,
+    StreamStartResponse, StreamState, TransportProtocol,
 };
 use crate::storage::{CredentialStore, Database};
 
@@ -253,13 +254,37 @@ fn emit_status(
     let _ = app.emit("camera:status", payload);
 }
 
+pub fn evaluate_hevc_compatibility(
+    camera_id: &str,
+    active_profile_token: &str,
+    detected_codec: VideoCodec,
+    profiles: &[CameraProfileDto],
+    host_hevc_supported: bool,
+) -> Option<HevcUnsupportedEvent> {
+    if detected_codec != VideoCodec::H265 || host_hevc_supported {
+        return None;
+    }
+
+    let suggested_h264_profile = profiles
+        .iter()
+        .filter(|p| p.codec.eq_ignore_ascii_case("H264") && p.token != active_profile_token)
+        .max_by_key(|p| u64::from(p.width) * u64::from(p.height))
+        .cloned();
+
+    Some(HevcUnsupportedEvent {
+        camera_id: camera_id.to_string(),
+        active_profile: active_profile_token.to_string(),
+        suggested_h264_profile,
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn run_supervisor(
     app: AppHandle,
     camera_id: String,
     db: Arc<Database>,
     credentials: Arc<dyn CredentialStore>,
-    _host_hevc_supported: Arc<AtomicBool>,
+    host_hevc_supported: Arc<AtomicBool>,
     bus: Arc<MediaBus>,
     mut profile_rx: watch::Receiver<String>,
     mut stop_rx: watch::Receiver<bool>,
@@ -345,6 +370,9 @@ async fn run_supervisor(
         let token_clone = resolved_token.clone();
         let uri_clone = rtsp_uri.clone();
         let user_clone = camera.username.clone();
+        let profiles_clone = camera.profiles.clone();
+        let hevc_flag = Arc::clone(&host_hevc_supported);
+        let mut hevc_alert_emitted = false;
 
         let mut ingest_fut = Box::pin(run_rtsp_ingest(
             &uri_clone,
@@ -354,6 +382,18 @@ async fn run_supervisor(
             bus_clone,
             ingest_stop_rx,
             |telemetry| {
+                if !hevc_alert_emitted {
+                    if let Some(ev) = evaluate_hevc_compatibility(
+                        &cam_id_clone,
+                        &token_clone,
+                        telemetry.codec,
+                        &profiles_clone,
+                        hevc_flag.load(Ordering::Relaxed),
+                    ) {
+                        hevc_alert_emitted = true;
+                        let _ = app_clone.emit("camera:hevc_unsupported", ev);
+                    }
+                }
                 let res_label = if telemetry.height > 0 {
                     Some(format!("{}p", telemetry.height))
                 } else {
@@ -453,8 +493,24 @@ async fn run_supervisor(
 
 #[cfg(test)]
 mod tests {
-    use super::{backoff_delay_ms, next_state_on_error, SupervisorState};
+    use super::{
+        backoff_delay_ms, evaluate_hevc_compatibility, next_state_on_error, SupervisorState,
+    };
+    use crate::media::bus::VideoCodec;
     use crate::media::rtsp_client::RtspError;
+    use crate::models::CameraProfileDto;
+
+    fn profile(token: &str, codec: &str, width: u32, height: u32) -> CameraProfileDto {
+        CameraProfileDto {
+            token: token.into(),
+            name: token.into(),
+            codec: codec.into(),
+            width,
+            height,
+            fps: 30.0,
+            rtsp_uri: format!("rtsp://192.168.1.50/{token}"),
+        }
+    }
 
     #[test]
     fn exponential_backoff_clamps_between_1s_and_30s() {
@@ -480,5 +536,65 @@ mod tests {
 
         let auth = next_state_on_error(&RtspError::Auth("401".into()), 1);
         assert_eq!(auth, SupervisorState::AuthError);
+    }
+
+    #[test]
+    fn hevc_unsupported_suggests_highest_res_h264_profile() {
+        let profiles = vec![
+            profile("main_h265", "H265", 2560, 1440),
+            profile("sub_h264", "H264", 640, 360),
+            profile("mid_h264", "H264", 1280, 720),
+        ];
+
+        let ev = evaluate_hevc_compatibility(
+            "cam-1",
+            "main_h265",
+            VideoCodec::H265,
+            &profiles,
+            false,
+        )
+        .unwrap();
+
+        assert_eq!(ev.camera_id, "cam-1");
+        assert_eq!(ev.active_profile, "main_h265");
+        assert_eq!(ev.suggested_h264_profile.unwrap().token, "mid_h264");
+    }
+
+    #[test]
+    fn hevc_unsupported_returns_none_suggestion_when_no_h264_profile_exists() {
+        let profiles = vec![profile("main_h265", "H265", 2560, 1440)];
+        let ev = evaluate_hevc_compatibility(
+            "cam-1",
+            "main_h265",
+            VideoCodec::H265,
+            &profiles,
+            false,
+        )
+        .unwrap();
+        assert!(ev.suggested_h264_profile.is_none());
+    }
+
+    #[test]
+    fn hevc_supported_host_or_h264_stream_emits_nothing() {
+        let profiles = vec![
+            profile("main_h265", "H265", 2560, 1440),
+            profile("sub_h264", "H264", 640, 360),
+        ];
+        assert!(evaluate_hevc_compatibility(
+            "cam-1",
+            "main_h265",
+            VideoCodec::H265,
+            &profiles,
+            true,
+        )
+        .is_none());
+        assert!(evaluate_hevc_compatibility(
+            "cam-1",
+            "sub_h264",
+            VideoCodec::H264,
+            &profiles,
+            false,
+        )
+        .is_none());
     }
 }

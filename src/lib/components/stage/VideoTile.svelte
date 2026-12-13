@@ -19,6 +19,7 @@
   const runningInTauri = isTauri();
   let canvasEl: HTMLCanvasElement | undefined = $state();
   let videoEl: HTMLVideoElement | undefined = $state();
+  let hevcAlert = $derived(app.hevcAlerts[camera.id]);
 
   let videoFilter = $derived.by(() => {
     const bright = 0.65 + (camera.imaging.brightness / 100) * 0.7;
@@ -270,6 +271,28 @@
       </span>
     {/if}
   </div>
+
+  {#if hevcAlert}
+    <div
+      class="absolute top-12 left-3 z-20 flex items-center gap-2.5 rounded-[var(--r-panel)] border border-[var(--border-strong)] bg-[var(--hud-bg)] px-2.5 py-1.5 text-[12px] text-[var(--ink-primary)] shadow-[var(--hud-shadow)] backdrop-blur-md"
+    >
+      <span class="h-[7px] w-[7px] shrink-0 rounded-full bg-[var(--status-warn)]"></span>
+      <span class="font-medium">H.265 unsupported</span>
+      {#if hevcAlert.suggestedH264Profile}
+        {@const h264 = hevcAlert.suggestedH264Profile}
+        <button
+          type="button"
+          onclick={(e) => {
+            e.stopPropagation();
+            void app.switchCameraProfile(camera.id, h264.token);
+          }}
+          class="rounded-[var(--r-ctrl)] bg-[var(--invert-bg)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--invert-ink)]"
+        >
+          Switch to H.264
+        </button>
+      {/if}
+    </div>
+  {/if}
 
   {#if camera.status === 'offline' || camera.status === 'auth_error'}
     <div class="absolute inset-0 flex flex-col items-center justify-center gap-2.5 bg-black/80 text-white">
