@@ -28,7 +28,18 @@
 </script>
 
 <div class="group relative flex min-w-0 flex-1 flex-col bg-[var(--bg-stage)]">
-  {#if app.layout === 'focus'}
+  {#if app.cameras.length === 0}
+    <div class="flex h-full w-full items-center justify-center bg-[var(--bg-stage)]">
+      <button
+        type="button"
+        onclick={() => (app.addCameraOpen = true)}
+        class="inline-flex items-center gap-2 rounded-[var(--r-ctrl)] bg-[var(--invert-bg)] px-3.5 py-2 text-[13px] font-semibold text-[var(--invert-ink)] transition-opacity duration-150 hover:opacity-90"
+      >
+        <Icon name="plus" size={14} />
+        <span>Add Camera</span>
+      </button>
+    </div>
+  {:else if app.layout === 'focus' && app.activeCamera}
     <div class="grid h-full w-full grid-cols-[1fr_220px] gap-0.5 bg-black">
       <VideoTile camera={app.activeCamera} {nowText} />
       <div class="grid grid-rows-3 gap-0.5 bg-black">
@@ -81,7 +92,7 @@
   {/if}
 
   <!-- Always-on-Top PiP Preview -->
-  {#if app.pipOpen}
+  {#if app.pipOpen && app.activeCamera}
     <div
       class="absolute right-3.5 bottom-16 z-20 aspect-video w-[240px] overflow-hidden rounded-[var(--r-panel)] border border-[var(--border-strong)] bg-black shadow-[var(--hud-shadow)]"
     >
@@ -98,7 +109,7 @@
   {/if}
 
   <!-- Auto-Hiding Hover HUD -->
-  {#if app.mode === 'live'}
+  {#if app.mode === 'live' && app.activeCamera}
     <div
       class="absolute bottom-3.5 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-[var(--r-hud)] border border-[var(--border-strong)] bg-[var(--hud-bg)] p-1.5 shadow-[var(--hud-shadow)] backdrop-blur-md transition-opacity duration-150 group-hover:opacity-100 {app.talkActive || app.recording
         ? 'opacity-100'

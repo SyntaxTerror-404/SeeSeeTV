@@ -1,0 +1,126 @@
+export type TransportProtocol = 'tcp' | 'udp';
+
+export type StreamState =
+  | 'disconnected'
+  | 'connecting'
+  | 'streaming'
+  | 'reconnecting'
+  | 'auth_error';
+
+export interface AppIpcError {
+  code: string;
+  message: string;
+}
+
+export interface CameraCapabilitiesDto {
+  hasPtz: boolean;
+  hasAudio: boolean;
+  hasProfileG: boolean;
+  mediaXaddr: string | null;
+  ptzXaddr: string | null;
+  imagingXaddr: string | null;
+  replayXaddr: string | null;
+}
+
+export interface CameraProfileDto {
+  token: string;
+  name: string;
+  codec: string;
+  width: number;
+  height: number;
+  fps: number;
+  rtspUri: string;
+}
+
+export interface CameraRecordDto {
+  id: string;
+  name: string;
+  ip: string;
+  onvifPort: number;
+  xaddr: string | null;
+  rtspUrl: string | null;
+  username: string;
+  transport: TransportProtocol;
+  preferredProfileToken: string | null;
+  substreamProfileToken: string | null;
+  capabilities: CameraCapabilitiesDto;
+  profiles: CameraProfileDto[];
+  sortOrder: number;
+  createdAt: string;
+}
+
+export interface SaveCameraInput {
+  id?: string;
+  name: string;
+  ip: string;
+  onvifPort?: number;
+  xaddr?: string | null;
+  rtspUrl?: string | null;
+  username?: string;
+  password?: string;
+  transport?: TransportProtocol;
+  preferredProfileToken?: string | null;
+  substreamProfileToken?: string | null;
+  capabilities?: CameraCapabilitiesDto;
+  profiles?: CameraProfileDto[];
+  sortOrder?: number;
+}
+
+export interface DiscoveredCameraDto {
+  id: string;
+  name: string;
+  ip: string;
+  port: number;
+  xaddr: string;
+  model: string;
+  location: string | null;
+}
+
+export interface ProbeCameraInput {
+  target: string;
+  onvifPort?: number;
+  username?: string;
+  password?: string;
+  transport?: TransportProtocol;
+}
+
+export interface ProbeCameraResult {
+  ip: string;
+  onvifPort: number;
+  xaddr: string | null;
+  rtspUrl: string | null;
+  name: string;
+  model: string;
+  capabilities: CameraCapabilitiesDto;
+  profiles: CameraProfileDto[];
+  preferredProfileToken: string | null;
+  substreamProfileToken: string | null;
+}
+
+export interface StreamStartResponse {
+  cameraId: string;
+  profileToken: string;
+  sdpAnswer: string;
+}
+
+export interface CameraStatusEvent {
+  cameraId: string;
+  state: StreamState;
+  profileToken: string | null;
+  bitrateKbps: number;
+  fps: number;
+  codec: string | null;
+  resolution: string | null;
+  error: string | null;
+}
+
+export interface HevcUnsupportedEvent {
+  cameraId: string;
+  activeProfile: string;
+  suggestedH264Profile: CameraProfileDto | null;
+}
+
+export interface AppSettingDto {
+  key: string;
+  value: string;
+}

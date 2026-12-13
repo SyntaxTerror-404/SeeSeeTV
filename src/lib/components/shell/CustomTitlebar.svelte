@@ -1,13 +1,34 @@
 <script lang="ts">
+  import { getCurrentWindow } from '@tauri-apps/api/window';
+  import { isTauri } from '../../ipc/client';
   import { app } from '../../stores/app.svelte';
   import Icon from '../icons/Icon.svelte';
+
+  function handleMinimize() {
+    if (!isTauri()) return;
+    void getCurrentWindow().minimize();
+  }
+
+  function handleMaximize() {
+    if (!isTauri()) return;
+    void getCurrentWindow().toggleMaximize();
+  }
+
+  function handleClose() {
+    if (!isTauri()) return;
+    void getCurrentWindow().close();
+  }
 </script>
 
 <header
+  data-tauri-drag-region
   class="flex min-h-[42px] shrink-0 items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-shell)] py-2 pl-3.5 pr-2.5"
 >
-  <div class="flex items-center gap-2">
-    <div class="flex items-center gap-2 text-[13px] font-semibold tracking-[-0.01em] text-[var(--ink-primary)]">
+  <div data-tauri-drag-region class="flex items-center gap-2">
+    <div
+      data-tauri-drag-region
+      class="flex items-center gap-2 text-[13px] font-semibold tracking-[-0.01em] text-[var(--ink-primary)]"
+    >
       <Icon name="aperture" size={14} />
       <span>SeeSeeTV</span>
     </div>
@@ -77,24 +98,27 @@
       <Icon name="inspector" size={13} />
     </button>
 
-    <div class="ml-1 flex items-center gap-0.5" aria-hidden="true">
+    <div class="ml-1 flex items-center gap-0.5">
       <button
         type="button"
-        tabindex={-1}
+        onclick={handleMinimize}
+        aria-label="Minimize"
         class="flex h-[26px] w-[32px] items-center justify-center rounded-[var(--r-ctrl)] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
       >
         <Icon name="minimize" size={12} />
       </button>
       <button
         type="button"
-        tabindex={-1}
+        onclick={handleMaximize}
+        aria-label="Maximize"
         class="flex h-[26px] w-[32px] items-center justify-center rounded-[var(--r-ctrl)] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
       >
         <Icon name="maximize" size={12} />
       </button>
       <button
         type="button"
-        tabindex={-1}
+        onclick={handleClose}
+        aria-label="Close"
         class="flex h-[26px] w-[32px] items-center justify-center rounded-[var(--r-ctrl)] text-[var(--ink-secondary)] hover:bg-[#C42B1C] hover:text-white"
       >
         <Icon name="close" size={12} />

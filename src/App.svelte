@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import CustomTitlebar from './lib/components/shell/CustomTitlebar.svelte';
   import Sidebar from './lib/components/shell/Sidebar.svelte';
   import VideoGrid from './lib/components/stage/VideoGrid.svelte';
@@ -7,6 +8,16 @@
   import AddCameraModal from './lib/components/modals/AddCameraModal.svelte';
   import SettingsModal from './lib/components/modals/SettingsModal.svelte';
   import { app } from './lib/stores/app.svelte';
+
+  onMount(() => {
+    let cleanup: (() => void) | undefined;
+    void app.init().then((fn) => {
+      cleanup = fn;
+    });
+    return () => {
+      cleanup?.();
+    };
+  });
 
   function handleKeydown(e: KeyboardEvent) {
     const tag = (e.target as HTMLElement | null)?.tagName;

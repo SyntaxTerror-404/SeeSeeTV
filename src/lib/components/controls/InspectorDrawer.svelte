@@ -10,7 +10,8 @@
   ];
 </script>
 
-{#if app.inspectorOpen}
+{#if app.inspectorOpen && app.activeCamera}
+  {@const activeCamera = app.activeCamera}
   <aside
     class="flex w-[248px] shrink-0 flex-col gap-3 overflow-y-auto border-l border-[var(--border-subtle)] bg-[var(--bg-shell)] p-2.5"
   >
@@ -136,8 +137,8 @@
         </div>
 
         <div class="grid grid-cols-2 gap-1.5">
-          {#each app.activeCamera.presets as preset (preset.id)}
-            {@const active = app.activeCamera.activePresetId === preset.id}
+          {#each activeCamera.presets as preset (preset.id)}
+            {@const active = activeCamera.activePresetId === preset.id}
             <button
               type="button"
               onclick={() => app.gotoPreset(preset.id)}
@@ -182,7 +183,7 @@
 
         <div class="grid grid-cols-3 gap-1">
           {#each IR_MODES as ir (ir.id)}
-            {@const active = app.activeCamera.imaging.ir === ir.id}
+            {@const active = activeCamera.imaging.ir === ir.id}
             <button
               type="button"
               onclick={() => app.setIrMode(ir.id)}
@@ -198,13 +199,13 @@
         <label class="flex flex-col gap-1.5">
           <span class="flex items-center justify-between text-[12px] text-[var(--ink-secondary)]">
             <span>Brightness</span>
-            <span class="tabular text-[11px] text-[var(--ink-muted)]">{app.activeCamera.imaging.brightness}</span>
+            <span class="tabular text-[11px] text-[var(--ink-muted)]">{activeCamera.imaging.brightness}</span>
           </span>
           <input
             type="range"
             min="0"
             max="100"
-            value={app.activeCamera.imaging.brightness}
+            value={activeCamera.imaging.brightness}
             oninput={(e) => app.updateImaging('brightness', Number(e.currentTarget.value))}
             class="noir-range"
           />
@@ -213,13 +214,13 @@
         <label class="flex flex-col gap-1.5">
           <span class="flex items-center justify-between text-[12px] text-[var(--ink-secondary)]">
             <span>Contrast</span>
-            <span class="tabular text-[11px] text-[var(--ink-muted)]">{app.activeCamera.imaging.contrast}</span>
+            <span class="tabular text-[11px] text-[var(--ink-muted)]">{activeCamera.imaging.contrast}</span>
           </span>
           <input
             type="range"
             min="0"
             max="100"
-            value={app.activeCamera.imaging.contrast}
+            value={activeCamera.imaging.contrast}
             oninput={(e) => app.updateImaging('contrast', Number(e.currentTarget.value))}
             class="noir-range"
           />
@@ -228,13 +229,13 @@
         <label class="flex flex-col gap-1.5">
           <span class="flex items-center justify-between text-[12px] text-[var(--ink-secondary)]">
             <span>Saturation</span>
-            <span class="tabular text-[11px] text-[var(--ink-muted)]">{app.activeCamera.imaging.saturation}</span>
+            <span class="tabular text-[11px] text-[var(--ink-muted)]">{activeCamera.imaging.saturation}</span>
           </span>
           <input
             type="range"
             min="0"
             max="100"
-            value={app.activeCamera.imaging.saturation}
+            value={activeCamera.imaging.saturation}
             oninput={(e) => app.updateImaging('saturation', Number(e.currentTarget.value))}
             class="noir-range"
           />
@@ -243,13 +244,13 @@
         <label class="flex flex-col gap-1.5">
           <span class="flex items-center justify-between text-[12px] text-[var(--ink-secondary)]">
             <span>Sharpness</span>
-            <span class="tabular text-[11px] text-[var(--ink-muted)]">{app.activeCamera.imaging.sharpness}</span>
+            <span class="tabular text-[11px] text-[var(--ink-muted)]">{activeCamera.imaging.sharpness}</span>
           </span>
           <input
             type="range"
             min="0"
             max="100"
-            value={app.activeCamera.imaging.sharpness}
+            value={activeCamera.imaging.sharpness}
             oninput={(e) => app.updateImaging('sharpness', Number(e.currentTarget.value))}
             class="noir-range"
           />

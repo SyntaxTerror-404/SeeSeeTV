@@ -1,4 +1,11 @@
-export type CameraStatus = 'live' | 'reconnecting' | 'offline';
+import type { CameraProfileDto, TransportProtocol } from './ipc/types';
+
+export type CameraStatus =
+  | 'live'
+  | 'connecting'
+  | 'reconnecting'
+  | 'offline'
+  | 'auth_error';
 
 export type LayoutMode = '1x1' | '1x2' | '2x2' | '3x3' | 'focus';
 
@@ -46,6 +53,19 @@ export interface Camera {
   activePresetId: string | null;
   presets: PtzPreset[];
   imaging: ImagingSettings;
+  onvifPort?: number;
+  xaddr?: string | null;
+  rtspUrl?: string | null;
+  username?: string;
+  transport?: TransportProtocol;
+  preferredProfileToken?: string | null;
+  substreamProfileToken?: string | null;
+  activeProfileToken?: string | null;
+  profiles?: CameraProfileDto[];
+  codec?: string | null;
+  fps?: number;
+  bitrateKbps?: number;
+  lastError?: string | null;
 }
 
 export interface RecordingSegment {
@@ -58,4 +78,7 @@ export interface DiscoveredDevice {
   name: string;
   ip: string;
   model: string;
+  port?: number;
+  xaddr?: string;
+  location?: string | null;
 }
