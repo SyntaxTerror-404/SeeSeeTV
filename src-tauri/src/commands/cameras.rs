@@ -1,5 +1,5 @@
 use chrono::Utc;
-use tauri::State;
+use tauri::{AppHandle, State};
 use uuid::Uuid;
 
 use crate::error::AppError;
@@ -138,7 +138,12 @@ pub async fn save_camera(
 }
 
 #[tauri::command]
-pub async fn delete_camera(state: State<'_, AppState>, id: String) -> Result<(), AppError> {
+pub async fn delete_camera(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<(), AppError> {
+    let _ = state.media.stop_stream(&app, &id).await;
     delete_camera_with_stores(&state.db, state.credentials.as_ref(), &id)
 }
 

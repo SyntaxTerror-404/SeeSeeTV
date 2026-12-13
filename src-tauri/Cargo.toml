@@ -34,3 +34,6 @@ sha1 = "0.10"
 base64 = "0.22"
 rand = "0.8"
 retina = "0.4"
+str0m = { version = "0.24", default-features = false, features = ["rust-crypto"] }
+futures-util = "0.3"
+bytes = "1"

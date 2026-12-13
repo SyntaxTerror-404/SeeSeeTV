@@ -1,0 +1,228 @@
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use futures_util::StreamExt;
+use retina::client::{
+    Credentials, PlayOptions, Session, SessionOptions, SetupOptions, TcpTransportOptions,
+    Transport, UdpTransportOptions,
+};
+use retina::codec::{CodecItem, ParametersRef};
+use tokio::sync::watch;
+use url::Url;
+
+use crate::media::bus::{
+    avcc_to_annex_b, extract_avcc_sps_pps, prepare_keyframe_annex_b, MediaBus, MediaFrame,
+    VideoAccessUnit, VideoCodec,
+};
+use crate::models::TransportProtocol;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RtspError {
+    Auth(String),
+    Transient(String),
+}
+
+impl std::fmt::Display for RtspError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Auth(msg) => write!(f, "Authentication failed: {msg}"),
+            Self::Transient(msg) => write!(f, "{msg}"),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct StreamTelemetry {
+    pub codec: VideoCodec,
+    pub width: u32,
+    pub height: u32,
+    pub fps: f32,
+    pub bitrate_kbps: u32,
+}
+
+fn classify_retina_error(err: &impl std::fmt::Display) -> RtspError {
+    let msg = err.to_string();
+    let lower = msg.to_ascii_lowercase();
+    if lower.contains("401")
+        || lower.contains("403")
+        || lower.contains("unauthorized")
+        || lower.contains("authentication")
+    {
+        RtspError::Auth("Camera rejected RTSP credentials".into())
+    } else {
+        RtspError::Transient(msg)
+    }
+}
+
+fn codec_from_rfc6381(rfc: &str) -> VideoCodec {
+    let lower = rfc.to_ascii_lowercase();
+    if lower.starts_with("hvc1") || lower.starts_with("hev1") || lower.contains("265") {
+        VideoCodec::H265
+    } else if lower.starts_with("avc1") || lower.contains("264") {
+        VideoCodec::H264
+    } else {
+        VideoCodec::Other
+    }
+}
+
+pub async fn run_rtsp_ingest<F>(
+    rtsp_uri: &str,
+    username: &str,
+    password: Option<&str>,
+    transport: TransportProtocol,
+    bus: Arc<MediaBus>,
+    mut stop_rx: watch::Receiver<bool>,
+    mut on_telemetry: F,
+) -> Result<(), RtspError>
+where
+    F: FnMut(StreamTelemetry) + Send,
+{
+    let parsed_url = Url::parse(rtsp_uri)
+        .map_err(|e| RtspError::Transient(format!("Invalid RTSP URL: {e}")))?;
+
+    let mut options = SessionOptions::default();
+    if !username.trim().is_empty() || password.is_some() {
+        options = options.creds(Some(Credentials {
+            username: username.trim().to_string(),
+            password: password.unwrap_or_default().to_string(),
+        }));
+    }
+
+    let mut session = tokio::time::timeout(
+        Duration::from_secs(8),
+        Session::describe(parsed_url, options),
+    )
+    .await
+    .map_err(|_| RtspError::Transient("RTSP DESCRIBE timed out".into()))?
+    .map_err(|e| classify_retina_error(&e))?;
+
+    let mut video_idx: Option<usize> = None;
+    let mut codec = VideoCodec::H264;
+    let mut width = 0u32;
+    let mut height = 0u32;
+    let mut cached_sps_pps = None;
+
+    for (idx, stream) in session.streams().iter().enumerate() {
+        if stream.media() == "video" && video_idx.is_none() {
+            video_idx = Some(idx);
+            if let Some(ParametersRef::Video(vp)) = stream.parameters() {
+                codec = codec_from_rfc6381(vp.rfc6381_codec());
+                let (w, h) = vp.pixel_dimensions();
+                width = w;
+                height = h;
+                if codec == VideoCodec::H264 {
+                    cached_sps_pps = extract_avcc_sps_pps(vp.extra_data());
+                }
+            }
+        }
+    }
+
+    let video_stream_idx = video_idx
+        .ok_or_else(|| RtspError::Transient("RTSP stream has no video track".into()))?;
+
+    bus.set_sps_pps_annex_b(cached_sps_pps.clone()).await;
+
+    let setup_transport = match transport {
+        TransportProtocol::Tcp => Transport::Tcp(TcpTransportOptions::default()),
+        TransportProtocol::Udp => Transport::Udp(UdpTransportOptions::default()),
+    };
+
+    session
+        .setup(
+            video_stream_idx,
+            SetupOptions::default().transport(setup_transport),
+        )
+        .await
+        .map_err(|e| classify_retina_error(&e))?;
+
+    let session = session
+        .play(PlayOptions::default())
+        .await
+        .map_err(|e| classify_retina_error(&e))?;
+
+    let mut demuxed = session.demuxed().map_err(|e| classify_retina_error(&e))?;
+
+    on_telemetry(StreamTelemetry {
+        codec,
+        width,
+        height,
+        fps: 0.0,
+        bitrate_kbps: 0,
+    });
+
+    let mut window_start = Instant::now();
+    let mut frames_in_window = 0u32;
+    let mut bytes_in_window = 0u64;
+
+    loop {
+        tokio::select! {
+            changed = stop_rx.changed() => {
+                if changed.is_err() || *stop_rx.borrow() {
+                    return Ok(());
+                }
+            }
+            item = demuxed.next() => {
+                let Some(res) = item else {
+                    return Err(RtspError::Transient("RTSP stream ended".into()));
+                };
+                let codec_item = res.map_err(|e| classify_retina_error(&e))?;
+                if let CodecItem::VideoFrame(vf) = codec_item {
+                    if vf.stream_id() != video_stream_idx {
+                        continue;
+                    }
+
+                    if vf.has_new_parameters() {
+                        if let Some(ParametersRef::Video(vp)) =
+                            demuxed.streams()[video_stream_idx].parameters()
+                        {
+                            codec = codec_from_rfc6381(vp.rfc6381_codec());
+                            let (w, h) = vp.pixel_dimensions();
+                            width = w;
+                            height = h;
+                            if codec == VideoCodec::H264 {
+                                cached_sps_pps = extract_avcc_sps_pps(vp.extra_data());
+                                bus.set_sps_pps_annex_b(cached_sps_pps.clone()).await;
+                            }
+                        }
+                    }
+
+                    let is_keyframe = vf.is_random_access_point();
+                    let ts_90khz = vf.timestamp().timestamp() as u64;
+                    let mut annex_b = avcc_to_annex_b(vf.data());
+                    if is_keyframe && codec == VideoCodec::H264 {
+                        annex_b = prepare_keyframe_annex_b(annex_b, cached_sps_pps.as_deref());
+                    }
+
+                    bytes_in_window += annex_b.len() as u64;
+                    frames_in_window += 1;
+
+                    bus.publish(MediaFrame::Video(VideoAccessUnit {
+                        data: annex_b,
+                        timestamp_90khz: ts_90khz,
+                        is_keyframe,
+                        codec,
+                        width,
+                        height,
+                    }));
+
+                    let elapsed = window_start.elapsed();
+                    if elapsed >= Duration::from_secs(1) {
+                        let secs = elapsed.as_secs_f32().max(0.001);
+                        let fps = frames_in_window as f32 / secs;
+                        let bitrate_kbps = ((bytes_in_window as f32 * 8.0) / 1000.0 / secs) as u32;
+                        on_telemetry(StreamTelemetry {
+                            codec,
+                            width,
+                            height,
+                            fps,
+                            bitrate_kbps,
+                        });
+                        window_start = Instant::now();
+                        frames_in_window = 0;
+                        bytes_in_window = 0;
+                    }
+                }
+            }
+        }
+    }
+}

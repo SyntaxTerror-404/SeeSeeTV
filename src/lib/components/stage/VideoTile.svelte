@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { isTauri } from '../../ipc/client';
+  import { WebRtcStreamClient } from '../../media/webrtc';
   import { app } from '../../stores/app.svelte';
   import type { Camera } from '../../types';
 
@@ -14,7 +16,25 @@
     nowText: string;
   } = $props();
 
+  const runningInTauri = isTauri();
   let canvasEl: HTMLCanvasElement | undefined = $state();
+  let videoEl: HTMLVideoElement | undefined = $state();
+
+  let videoFilter = $derived.by(() => {
+    const bright = 0.65 + (camera.imaging.brightness / 100) * 0.7;
+    const contrast = 0.7 + (camera.imaging.contrast / 100) * 0.6;
+    const sat = camera.imaging.ir === 'night' ? 0.08 : camera.imaging.saturation / 50;
+    return `brightness(${bright.toFixed(2)}) contrast(${contrast.toFixed(2)}) saturate(${sat.toFixed(2)})`;
+  });
+
+  let videoTransform = $derived.by(() => {
+    if (camera.zoomFactor === 1 && camera.panOffset === 0 && camera.tiltOffset === 0) {
+      return 'none';
+    }
+    const tx = camera.panOffset * 8;
+    const ty = camera.tiltOffset * 6;
+    return `scale(${camera.zoomFactor}) translate(${tx}px, ${ty}px)`;
+  });
 
   function formatDuration(sec: number): string {
     const m = String(Math.floor(sec / 60)).padStart(2, '0');
@@ -23,7 +43,7 @@
   }
 
   function drawScene() {
-    if (!canvasEl) return;
+    if (runningInTauri || !canvasEl) return;
     const rect = canvasEl.getBoundingClientRect();
     if (rect.width === 0 || rect.height === 0) return;
 
@@ -148,6 +168,7 @@
   }
 
   $effect(() => {
+    if (runningInTauri) return;
     void camera.scene;
     void camera.panOffset;
     void camera.tiltOffset;
@@ -160,6 +181,27 @@
     void app.sidebarOpen;
     void app.inspectorOpen;
     drawScene();
+  });
+
+  $effect(() => {
+    if (!runningInTauri || !videoEl) return;
+    const camId = camera.id;
+    const profileToken = camera.activeProfileToken ?? camera.preferredProfileToken ?? null;
+    void (app.reconnectNonce[camId] ?? 0);
+    const el = videoEl;
+
+    const client = new WebRtcStreamClient();
+    void client.connect(camId, profileToken, el).catch((err: unknown) => {
+      if (camera.id === camId) {
+        camera.status = 'offline';
+        camera.lastError = err instanceof Error ? err.message : String(err);
+      }
+    });
+
+    return () => {
+      void client.disconnect(camId);
+      el.srcObject = null;
+    };
   });
 </script>
 
@@ -175,7 +217,19 @@
     ? 'outline-2 -outline-offset-2 outline-[var(--ink-primary)]'
     : ''}"
 >
-  <canvas bind:this={canvasEl} class="absolute inset-0 block h-full w-full"></canvas>
+  {#if runningInTauri}
+    <video
+      bind:this={videoEl}
+      autoplay
+      playsinline
+      muted={app.muted || camera.id !== app.activeCameraId}
+      class="absolute inset-0 block h-full w-full bg-black object-contain"
+      style:transform={videoTransform}
+      style:filter={videoFilter}
+    ></video>
+  {:else}
+    <canvas bind:this={canvasEl} class="absolute inset-0 block h-full w-full"></canvas>
+  {/if}
 
   <div class="pointer-events-none absolute top-3 right-3 left-3 flex items-center justify-between gap-2">
     <span
@@ -185,13 +239,25 @@
         class="h-[7px] w-[7px] shrink-0 rounded-full"
         style:background={camera.status === 'live'
           ? 'var(--status-live)'
-          : camera.status === 'reconnecting'
+          : camera.status === 'connecting' || camera.status === 'reconnecting'
             ? 'var(--status-warn)'
             : 'var(--status-offline)'}
       ></span>
-      <span>{camera.name}{camera.status === 'reconnecting' ? ' · Reconnecting' : ''}</span>
+      <span>
+        {camera.name}{camera.status === 'connecting'
+          ? ' · Connecting'
+          : camera.status === 'reconnecting'
+            ? ' · Reconnecting'
+            : ''}
+      </span>
       {#if !compact}
-        <span class="opacity-80">{nowText}</span>
+        {#if runningInTauri && camera.status === 'live'}
+          <span class="opacity-80">
+            {camera.resolution} · {Math.round(camera.fps ?? 0)}fps · {camera.bitrateKbps ?? 0} kbps
+          </span>
+        {:else if !runningInTauri}
+          <span class="opacity-80">{nowText}</span>
+        {/if}
       {/if}
     </span>
 
@@ -205,9 +271,11 @@
     {/if}
   </div>
 
-  {#if camera.status === 'offline'}
+  {#if camera.status === 'offline' || camera.status === 'auth_error'}
     <div class="absolute inset-0 flex flex-col items-center justify-center gap-2.5 bg-black/80 text-white">
-      <span class="text-[13px] font-medium">{camera.name} Offline</span>
+      <span class="text-[13px] font-medium">
+        {camera.status === 'auth_error' ? `${camera.name} · Authentication failed` : `${camera.name} Offline`}
+      </span>
       <button
         type="button"
         onclick={(e) => {

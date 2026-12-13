@@ -1,5 +1,5 @@
 use std::sync::atomic::Ordering;
-use tauri::State;
+use tauri::{AppHandle, State};
 
 use crate::error::AppError;
 use crate::models::StreamStartResponse;
@@ -7,26 +7,34 @@ use crate::state::AppState;
 
 #[tauri::command]
 pub async fn stream_start(
-    _state: State<'_, AppState>,
-    _camera_id: String,
-    _profile_token: Option<String>,
-    _sdp_offer: String,
+    app: AppHandle,
+    state: State<'_, AppState>,
+    camera_id: String,
+    profile_token: Option<String>,
+    sdp_offer: String,
 ) -> Result<StreamStartResponse, AppError> {
-    Err(AppError::Rtsp("Media engine is not initialized yet".into()))
+    state
+        .media
+        .start_stream(&app, &camera_id, profile_token.as_deref(), &sdp_offer)
+        .await
 }
 
 #[tauri::command]
-pub async fn stream_stop(_state: State<'_, AppState>, _camera_id: String) -> Result<(), AppError> {
-    Ok(())
+pub async fn stream_stop(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    camera_id: String,
+) -> Result<(), AppError> {
+    state.media.stop_stream(&app, &camera_id).await
 }
 
 #[tauri::command]
 pub async fn stream_switch_profile(
-    _state: State<'_, AppState>,
-    _camera_id: String,
-    _profile_token: String,
+    state: State<'_, AppState>,
+    camera_id: String,
+    profile_token: String,
 ) -> Result<(), AppError> {
-    Ok(())
+    state.media.switch_profile(&camera_id, &profile_token).await
 }
 
 #[tauri::command]

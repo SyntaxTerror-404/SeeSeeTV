@@ -1,0 +1,484 @@
+use std::collections::HashMap;
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
+use std::time::Duration;
+
+use tauri::{AppHandle, Emitter};
+use tokio::sync::{watch, Mutex};
+
+use crate::error::AppError;
+use crate::media::bus::{MediaBus, VideoCodec};
+use crate::media::rtsp_client::{run_rtsp_ingest, RtspError};
+use crate::media::webrtc_bridge::{start_loopback_peer, WebRtcPeerHandle};
+use crate::models::{
+    CameraRecordDto, CameraStatusEvent, StreamStartResponse, StreamState, TransportProtocol,
+};
+use crate::storage::{CredentialStore, Database};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SupervisorState {
+    Disconnected,
+    Connecting,
+    Streaming,
+    Reconnecting { attempt: u32, next_retry_ms: u64 },
+    AuthError,
+}
+
+impl SupervisorState {
+    pub fn as_stream_state(&self) -> StreamState {
+        match self {
+            Self::Disconnected => StreamState::Disconnected,
+            Self::Connecting => StreamState::Connecting,
+            Self::Streaming => StreamState::Streaming,
+            Self::Reconnecting { .. } => StreamState::Reconnecting,
+            Self::AuthError => StreamState::AuthError,
+        }
+    }
+}
+
+pub fn backoff_delay_ms(attempt: u32) -> u64 {
+    let shift = attempt.saturating_sub(1).min(10);
+    let delay = 1000u64.saturating_mul(1u64 << shift);
+    delay.min(30_000)
+}
+
+pub fn next_state_on_error(err: &RtspError, next_attempt: u32) -> SupervisorState {
+    match err {
+        RtspError::Auth(_) => SupervisorState::AuthError,
+        RtspError::Transient(_) => SupervisorState::Reconnecting {
+            attempt: next_attempt,
+            next_retry_ms: backoff_delay_ms(next_attempt),
+        },
+    }
+}
+
+struct CameraSupervisorHandle {
+    bus: Arc<MediaBus>,
+    active_profile_token: String,
+    profile_tx: watch::Sender<String>,
+    stop_tx: watch::Sender<bool>,
+    task: tokio::task::JoinHandle<()>,
+}
+
+pub struct MediaManager {
+    db: Arc<Database>,
+    credentials: Arc<dyn CredentialStore>,
+    host_hevc_supported: Arc<AtomicBool>,
+    supervisors: Mutex<HashMap<String, CameraSupervisorHandle>>,
+    peers: Mutex<HashMap<String, WebRtcPeerHandle>>,
+}
+
+impl MediaManager {
+    pub fn new(
+        db: Arc<Database>,
+        credentials: Arc<dyn CredentialStore>,
+        host_hevc_supported: Arc<AtomicBool>,
+    ) -> Self {
+        Self {
+            db,
+            credentials,
+            host_hevc_supported,
+            supervisors: Mutex::new(HashMap::new()),
+            peers: Mutex::new(HashMap::new()),
+        }
+    }
+
+    fn resolve_profile<'a>(
+        camera: &'a CameraRecordDto,
+        requested_token: Option<&str>,
+    ) -> Result<(String, String), AppError> {
+        if let Some(token) = requested_token {
+            if let Some(profile) = camera.profiles.iter().find(|p| p.token == token) {
+                return Ok((profile.token.clone(), profile.rtsp_uri.clone()));
+            }
+        }
+        if let Some(ref pref) = camera.preferred_profile_token {
+            if let Some(profile) = camera.profiles.iter().find(|p| p.token == *pref) {
+                return Ok((profile.token.clone(), profile.rtsp_uri.clone()));
+            }
+        }
+        if let Some(profile) = camera.profiles.first() {
+            return Ok((profile.token.clone(), profile.rtsp_uri.clone()));
+        }
+        if let Some(ref rtsp) = camera.rtsp_url {
+            return Ok(("direct".into(), rtsp.clone()));
+        }
+        Err(AppError::Rtsp(
+            "Camera has no configured RTSP stream URI".into(),
+        ))
+    }
+
+    pub async fn start_stream(
+        &self,
+        app: &AppHandle,
+        camera_id: &str,
+        requested_profile: Option<&str>,
+        sdp_offer: &str,
+    ) -> Result<StreamStartResponse, AppError> {
+        let camera = self
+            .db
+            .get_camera(camera_id)?
+            .ok_or_else(|| AppError::NotFound(format!("Camera {camera_id} not found")))?;
+
+        let (profile_token, _) = Self::resolve_profile(&camera, requested_profile)?;
+
+        // Replace any existing WebRTC peer for this camera cleanly
+        if let Some(prev_peer) = self.peers.lock().await.remove(camera_id) {
+            prev_peer.stop().await;
+        }
+
+        let bus = {
+            let mut sup_map = self.supervisors.lock().await;
+            if let Some(existing) = sup_map.get_mut(camera_id) {
+                if existing.active_profile_token != profile_token {
+                    existing.active_profile_token = profile_token.clone();
+                    let _ = existing.profile_tx.send(profile_token.clone());
+                }
+                Arc::clone(&existing.bus)
+            } else {
+                let bus = Arc::new(MediaBus::new());
+                let (profile_tx, profile_rx) = watch::channel(profile_token.clone());
+                let (stop_tx, stop_rx) = watch::channel(false);
+
+                let task = tokio::spawn(run_supervisor(
+                    app.clone(),
+                    camera_id.to_string(),
+                    Arc::clone(&self.db),
+                    Arc::clone(&self.credentials),
+                    Arc::clone(&self.host_hevc_supported),
+                    Arc::clone(&bus),
+                    profile_rx,
+                    stop_rx,
+                ));
+
+                sup_map.insert(
+                    camera_id.to_string(),
+                    CameraSupervisorHandle {
+                        bus: Arc::clone(&bus),
+                        active_profile_token: profile_token.clone(),
+                        profile_tx,
+                        stop_tx,
+                        task,
+                    },
+                );
+                bus
+            }
+        };
+
+        let (sdp_answer, peer_handle) = start_loopback_peer(sdp_offer, bus).await?;
+        self.peers
+            .lock()
+            .await
+            .insert(camera_id.to_string(), peer_handle);
+
+        Ok(StreamStartResponse {
+            camera_id: camera_id.to_string(),
+            profile_token,
+            sdp_answer,
+        })
+    }
+
+    pub async fn stop_stream(&self, app: &AppHandle, camera_id: &str) -> Result<(), AppError> {
+        if let Some(peer) = self.peers.lock().await.remove(camera_id) {
+            peer.stop().await;
+        }
+        if let Some(sup) = self.supervisors.lock().await.remove(camera_id) {
+            let _ = sup.stop_tx.send(true);
+            let _ = sup.task.await;
+            emit_status(
+                app,
+                camera_id,
+                SupervisorState::Disconnected,
+                Some(sup.active_profile_token),
+                0,
+                0.0,
+                None,
+                None,
+                None,
+            );
+        }
+        Ok(())
+    }
+
+    pub async fn switch_profile(&self, camera_id: &str, profile_token: &str) -> Result<(), AppError> {
+        let mut sup_map = self.supervisors.lock().await;
+        if let Some(sup) = sup_map.get_mut(camera_id) {
+            sup.active_profile_token = profile_token.to_string();
+            let _ = sup.profile_tx.send(profile_token.to_string());
+        }
+        Ok(())
+    }
+
+    pub async fn shutdown_all(&self) {
+        let peers: Vec<_> = self.peers.lock().await.drain().map(|(_, p)| p).collect();
+        for peer in peers {
+            peer.stop().await;
+        }
+        let sups: Vec<_> = self
+            .supervisors
+            .lock()
+            .await
+            .drain()
+            .map(|(_, s)| s)
+            .collect();
+        for sup in sups {
+            let _ = sup.stop_tx.send(true);
+            let _ = sup.task.await;
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn emit_status(
+    app: &AppHandle,
+    camera_id: &str,
+    state: SupervisorState,
+    profile_token: Option<String>,
+    bitrate_kbps: u32,
+    fps: f32,
+    codec: Option<VideoCodec>,
+    resolution: Option<String>,
+    error: Option<String>,
+) {
+    let payload = CameraStatusEvent {
+        camera_id: camera_id.to_string(),
+        state: state.as_stream_state(),
+        profile_token,
+        bitrate_kbps,
+        fps,
+        codec: codec.map(|c| c.as_str().to_string()),
+        resolution,
+        error,
+    };
+    let _ = app.emit("camera:status", payload);
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn run_supervisor(
+    app: AppHandle,
+    camera_id: String,
+    db: Arc<Database>,
+    credentials: Arc<dyn CredentialStore>,
+    _host_hevc_supported: Arc<AtomicBool>,
+    bus: Arc<MediaBus>,
+    mut profile_rx: watch::Receiver<String>,
+    mut stop_rx: watch::Receiver<bool>,
+) {
+    let mut attempt: u32 = 0;
+
+    loop {
+        if *stop_rx.borrow() {
+            break;
+        }
+
+        let active_profile = profile_rx.borrow().clone();
+        let camera = match db.get_camera(&camera_id) {
+            Ok(Some(c)) => c,
+            Ok(None) => {
+                emit_status(
+                    &app,
+                    &camera_id,
+                    SupervisorState::Disconnected,
+                    Some(active_profile),
+                    0,
+                    0.0,
+                    None,
+                    None,
+                    Some("Camera removed".into()),
+                );
+                break;
+            }
+            Err(e) => {
+                emit_status(
+                    &app,
+                    &camera_id,
+                    SupervisorState::Disconnected,
+                    Some(active_profile),
+                    0,
+                    0.0,
+                    None,
+                    None,
+                    Some(e.to_string()),
+                );
+                break;
+            }
+        };
+
+        let Ok((resolved_token, rtsp_uri)) =
+            MediaManager::resolve_profile(&camera, Some(&active_profile))
+        else {
+            emit_status(
+                &app,
+                &camera_id,
+                SupervisorState::Disconnected,
+                Some(active_profile),
+                0,
+                0.0,
+                None,
+                None,
+                Some("Missing RTSP URI".into()),
+            );
+            break;
+        };
+
+        let password = credentials.get_password(&camera_id).ok().flatten();
+        let transport: TransportProtocol = camera.transport;
+
+        if attempt == 0 {
+            emit_status(
+                &app,
+                &camera_id,
+                SupervisorState::Connecting,
+                Some(resolved_token.clone()),
+                0,
+                0.0,
+                None,
+                None,
+                None,
+            );
+        }
+
+        let (ingest_stop_tx, ingest_stop_rx) = watch::channel(false);
+        let bus_clone = Arc::clone(&bus);
+        let app_clone = app.clone();
+        let cam_id_clone = camera_id.clone();
+        let token_clone = resolved_token.clone();
+        let uri_clone = rtsp_uri.clone();
+        let user_clone = camera.username.clone();
+
+        let mut ingest_fut = Box::pin(run_rtsp_ingest(
+            &uri_clone,
+            &user_clone,
+            password.as_deref(),
+            transport,
+            bus_clone,
+            ingest_stop_rx,
+            |telemetry| {
+                let res_label = if telemetry.height > 0 {
+                    Some(format!("{}p", telemetry.height))
+                } else {
+                    None
+                };
+                emit_status(
+                    &app_clone,
+                    &cam_id_clone,
+                    SupervisorState::Streaming,
+                    Some(token_clone.clone()),
+                    telemetry.bitrate_kbps,
+                    telemetry.fps,
+                    Some(telemetry.codec),
+                    res_label,
+                    None,
+                );
+            },
+        ));
+
+        let mut switched_profile = false;
+        let ingest_result = loop {
+            tokio::select! {
+                res = &mut ingest_fut => break res,
+                changed = stop_rx.changed() => {
+                    if changed.is_err() || *stop_rx.borrow() {
+                        let _ = ingest_stop_tx.send(true);
+                        let _ = ingest_fut.await;
+                        return;
+                    }
+                }
+                changed = profile_rx.changed() => {
+                    if changed.is_ok() {
+                        switched_profile = true;
+                        let _ = ingest_stop_tx.send(true);
+                        break ingest_fut.await;
+                    }
+                }
+            }
+        };
+
+        if *stop_rx.borrow() {
+            break;
+        }
+        if switched_profile {
+            attempt = 0;
+            continue;
+        }
+
+        match ingest_result {
+            Ok(()) => break,
+            Err(err) => {
+                attempt = attempt.saturating_add(1);
+                let next_state = next_state_on_error(&err, attempt);
+                let is_auth = matches!(next_state, SupervisorState::AuthError);
+                let delay_ms = match next_state {
+                    SupervisorState::Reconnecting { next_retry_ms, .. } => next_retry_ms,
+                    _ => 0,
+                };
+                emit_status(
+                    &app,
+                    &camera_id,
+                    next_state,
+                    Some(resolved_token),
+                    0,
+                    0.0,
+                    None,
+                    None,
+                    Some(err.to_string()),
+                );
+
+                if is_auth {
+                    // Wait until stopped or profile changed rather than hammering camera with bad creds
+                    tokio::select! {
+                        _ = stop_rx.changed() => break,
+                        _ = profile_rx.changed() => {
+                            attempt = 0;
+                            continue;
+                        }
+                    }
+                }
+
+                tokio::select! {
+                    _ = tokio::time::sleep(Duration::from_millis(delay_ms)) => {}
+                    _ = stop_rx.changed() => {
+                        if *stop_rx.borrow() {
+                            break;
+                        }
+                    }
+                    _ = profile_rx.changed() => {
+                        attempt = 0;
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{backoff_delay_ms, next_state_on_error, SupervisorState};
+    use crate::media::rtsp_client::RtspError;
+
+    #[test]
+    fn exponential_backoff_clamps_between_1s_and_30s() {
+        assert_eq!(backoff_delay_ms(1), 1_000);
+        assert_eq!(backoff_delay_ms(2), 2_000);
+        assert_eq!(backoff_delay_ms(3), 4_000);
+        assert_eq!(backoff_delay_ms(4), 8_000);
+        assert_eq!(backoff_delay_ms(5), 16_000);
+        assert_eq!(backoff_delay_ms(6), 30_000);
+        assert_eq!(backoff_delay_ms(10), 30_000);
+    }
+
+    #[test]
+    fn transitions_transient_errors_to_reconnecting_and_auth_errors_to_terminal_auth_error() {
+        let transient = next_state_on_error(&RtspError::Transient("reset".into()), 3);
+        assert_eq!(
+            transient,
+            SupervisorState::Reconnecting {
+                attempt: 3,
+                next_retry_ms: 4_000
+            }
+        );
+
+        let auth = next_state_on_error(&RtspError::Auth("401".into()), 1);
+        assert_eq!(auth, SupervisorState::AuthError);
+    }
+}

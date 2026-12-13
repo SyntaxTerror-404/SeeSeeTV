@@ -1,0 +1,250 @@
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::sync::Arc;
+use std::time::Instant;
+
+use str0m::change::SdpOffer;
+use str0m::format::Codec;
+use str0m::media::{Frequency, MediaTime, Mid};
+use str0m::net::{Protocol, Receive};
+use str0m::{Candidate, Event, Input, Output, Rtc, RtcConfig};
+use tokio::net::UdpSocket;
+use tokio::sync::broadcast::error::RecvError;
+use tokio::sync::watch;
+
+use crate::error::AppError;
+use crate::media::bus::{MediaBus, MediaFrame, VideoCodec};
+
+pub struct WebRtcPeerHandle {
+    stop_tx: watch::Sender<bool>,
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl WebRtcPeerHandle {
+    pub async fn stop(self) {
+        let _ = self.stop_tx.send(true);
+        let _ = self.task.await;
+    }
+}
+
+pub fn accept_loopback_offer(
+    sdp_offer: &str,
+    local_addr: SocketAddr,
+    now: Instant,
+) -> Result<(Rtc, String), AppError> {
+    let offer = SdpOffer::from_sdp_string(sdp_offer)
+        .map_err(|e| AppError::WebRtc(format!("Invalid SDP offer: {e}")))?;
+
+    let mut rtc = RtcConfig::new()
+        .clear_codecs()
+        .enable_h264(true)
+        .build(now);
+
+    let candidate = Candidate::host(local_addr, "udp")
+        .map_err(|e| AppError::WebRtc(format!("Failed creating loopback ICE candidate: {e}")))?;
+    rtc.add_local_candidate(candidate);
+
+    let answer = rtc
+        .sdp_api()
+        .accept_offer(offer)
+        .map_err(|e| AppError::WebRtc(format!("Failed accepting SDP offer: {e}")))?;
+
+    Ok((rtc, answer.to_sdp_string()))
+}
+
+pub async fn start_loopback_peer(
+    sdp_offer: &str,
+    bus: Arc<MediaBus>,
+) -> Result<(String, WebRtcPeerHandle), AppError> {
+    let bind_addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0);
+    let socket = UdpSocket::bind(bind_addr)
+        .await
+        .map_err(|e| AppError::WebRtc(format!("Failed binding loopback UDP socket: {e}")))?;
+    let local_addr = socket
+        .local_addr()
+        .map_err(|e| AppError::WebRtc(format!("Failed reading loopback socket address: {e}")))?;
+
+    let (rtc, answer_sdp) = accept_loopback_offer(sdp_offer, local_addr, Instant::now())?;
+    let (stop_tx, stop_rx) = watch::channel(false);
+
+    let task = tokio::spawn(run_peer_loop(rtc, socket, local_addr, bus, stop_rx));
+
+    Ok((answer_sdp, WebRtcPeerHandle { stop_tx, task }))
+}
+
+async fn drain_outputs(
+    rtc: &mut Rtc,
+    socket: &UdpSocket,
+    video_mid: &mut Option<Mid>,
+    connected: &mut bool,
+) -> Option<Instant> {
+    loop {
+        match rtc.poll_output() {
+            Ok(Output::Timeout(timeout)) => return Some(timeout),
+            Ok(Output::Transmit(transmit)) => {
+                let _ = socket.send_to(&transmit.contents, transmit.destination).await;
+            }
+            Ok(Output::Event(event)) => match event {
+                Event::Connected => {
+                    *connected = true;
+                }
+                Event::IceConnectionStateChange(state) => {
+                    use str0m::IceConnectionState;
+                    if matches!(
+                        state,
+                        IceConnectionState::Connected | IceConnectionState::Completed
+                    ) {
+                        *connected = true;
+                    } else if matches!(state, IceConnectionState::Disconnected) {
+                        *connected = false;
+                    }
+                }
+                Event::MediaAdded(added) => {
+                    *video_mid = Some(added.mid);
+                }
+                _ => {}
+            },
+            Err(_) => return None,
+        }
+    }
+}
+
+async fn run_peer_loop(
+    mut rtc: Rtc,
+    socket: UdpSocket,
+    local_addr: SocketAddr,
+    bus: Arc<MediaBus>,
+    mut stop_rx: watch::Receiver<bool>,
+) {
+    let mut rx = bus.subscribe();
+    let mut buf = vec![0u8; 65_536];
+    let mut video_mid: Option<Mid> = None;
+    let mut connected = false;
+    let mut awaiting_keyframe = true;
+    let mut base_ts_90khz: Option<u64> = None;
+
+    loop {
+        let Some(timeout) = drain_outputs(&mut rtc, &socket, &mut video_mid, &mut connected).await
+        else {
+            break;
+        };
+
+        let sleep_dur = timeout.saturating_duration_since(Instant::now());
+        tokio::select! {
+            changed = stop_rx.changed() => {
+                if changed.is_err() || *stop_rx.borrow() {
+                    break;
+                }
+            }
+            _ = tokio::time::sleep(sleep_dur) => {
+                if rtc.handle_input(Input::Timeout(Instant::now())).is_err() {
+                    break;
+                }
+            }
+            recv = socket.recv_from(&mut buf) => {
+                match recv {
+                    Ok((len, source)) => {
+                        if let Ok(contents) = (&buf[..len]).try_into() {
+                            let input = Input::Receive(
+                                Instant::now(),
+                                Receive {
+                                    proto: Protocol::Udp,
+                                    source,
+                                    destination: local_addr,
+                                    contents,
+                                },
+                            );
+                            if rtc.handle_input(input).is_err() {
+                                break;
+                            }
+                        }
+                    }
+                    Err(_) => break,
+                }
+            }
+            frame_res = rx.recv() => {
+                match frame_res {
+                    Ok(MediaFrame::Video(au)) => {
+                        if au.codec != VideoCodec::H264 || !connected {
+                            awaiting_keyframe = true;
+                            continue;
+                        }
+                        if awaiting_keyframe {
+                            if !au.is_keyframe {
+                                continue;
+                            }
+                            awaiting_keyframe = false;
+                        }
+
+                        let Some(mid) = video_mid else {
+                            continue;
+                        };
+                        let Some(writer) = rtc.writer(mid) else {
+                            continue;
+                        };
+                        let Some(pt) = writer
+                            .payload_params()
+                            .find(|p| p.spec().codec == Codec::H264)
+                            .map(|p| p.pt())
+                        else {
+                            continue;
+                        };
+
+                        let base = *base_ts_90khz.get_or_insert(au.timestamp_90khz);
+                        let rel_ts = au.timestamp_90khz.wrapping_sub(base);
+                        let media_time = MediaTime::new(rel_ts, Frequency::NINETY_KHZ);
+                        if writer.write(pt, Instant::now(), media_time, &*au.data).is_err() {
+                            awaiting_keyframe = true;
+                        }
+                    }
+                    Ok(MediaFrame::Audio(_)) => {}
+                    Err(RecvError::Lagged(_)) => {
+                        awaiting_keyframe = true;
+                    }
+                    Err(RecvError::Closed) => break,
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+    use std::time::Instant;
+
+    use super::accept_loopback_offer;
+
+    const SAMPLE_BROWSER_H264_OFFER: &str = "\
+v=0\r\n\
+o=- 123456789 2 IN IP4 127.0.0.1\r\n\
+s=-\r\n\
+t=0 0\r\n\
+a=group:BUNDLE 0\r\n\
+a=msid-semantic: WMS\r\n\
+m=video 9 UDP/TLS/RTP/SAVPF 96 97\r\n\
+c=IN IP4 0.0.0.0\r\n\
+a=rtcp:9 IN IP4 0.0.0.0\r\n\
+a=ice-ufrag:testufrag\r\n\
+a=ice-pwd:testpassword123456789012\r\n\
+a=ice-options:trickle\r\n\
+a=fingerprint:sha-256 00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF\r\n\
+a=setup:actpass\r\n\
+a=mid:0\r\n\
+a=recvonly\r\n\
+a=rtcp-mux\r\n\
+a=rtpmap:96 H264/90000\r\n\
+a=fmtp:96 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f\r\n\
+a=rtpmap:97 H264/90000\r\n\
+a=fmtp:97 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42001f\r\n";
+
+    #[test]
+    fn accepts_browser_h264_recvonly_offer_with_loopback_candidate() {
+        let local = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 54321);
+        let (_rtc, answer) =
+            accept_loopback_offer(SAMPLE_BROWSER_H264_OFFER, local, Instant::now()).unwrap();
+        assert!(answer.contains("127.0.0.1"));
+        assert!(answer.contains("54321"));
+        assert!(answer.contains("H264/90000"));
+        assert!(answer.contains("a=sendonly"));
+    }
+}
