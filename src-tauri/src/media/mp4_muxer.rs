@@ -143,7 +143,7 @@ pub fn annex_b_to_avcc_video_sample(annex_b: &[u8]) -> Vec<u8> {
             continue;
         }
         let nal_type = nal[0] & 0x1F;
-        if matches!(nal_type, 7 | 8 | 9) {
+        if matches!(nal_type, 7..=9) {
             continue;
         }
         out.extend_from_slice(&(nal.len() as u32).to_be_bytes());

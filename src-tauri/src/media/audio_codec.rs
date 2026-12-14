@@ -116,8 +116,10 @@ pub fn encode_pcm_i16_le_for_backchannel(
         return Bytes::new();
     }
     let samples: Vec<i16> = pcm_le
-        .chunks_exact(2)
-        .map(|c| i16::from_le_bytes([c[0], c[1]]))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|c| i16::from_le_bytes(*c))
         .collect();
     let resampled = resample_mono_i16(&samples, in_rate, target_rate);
     let enc = encoding_name.trim().to_ascii_lowercase();

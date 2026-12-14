@@ -5,12 +5,13 @@ use std::time::Duration;
 
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
+use bytes::{Buf, BytesMut};
 use chrono::{DateTime, Utc};
 use futures_util::{SinkExt, StreamExt};
 use rand::rngs::OsRng;
 use rand::RngCore;
 use serde::Serialize;
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{mpsc, watch, Mutex};
 use tokio_tungstenite::accept_hdr_async;
@@ -395,6 +396,7 @@ async fn run_replay_ws_server(
 
     let (mut ws_sink, mut ws_source) = ws_stream.split();
     let (out_tx, mut out_rx) = mpsc::channel::<WsOutMsg>(64);
+    let (ws_stop_tx, ws_stop_rx) = watch::channel(false);
 
     let rtsp_task = tokio::spawn(run_rtsp_replay_session(
         replay_url,
@@ -404,6 +406,7 @@ async fn run_replay_ws_server(
         initial_speed,
         cmd_rx,
         stop_rx.clone(),
+        ws_stop_rx,
         out_tx,
     ));
 
@@ -434,7 +437,8 @@ async fn run_replay_ws_server(
     }
 
     let _ = ws_sink.close().await;
-    rtsp_task.abort();
+    let _ = ws_stop_tx.send(true);
+    let _ = tokio::time::timeout(Duration::from_secs(1), rtsp_task).await;
     while out_rx.try_recv().is_ok() {}
 }
 
@@ -573,7 +577,8 @@ enum RtspPacket {
 }
 
 struct RtspTcpConn {
-    reader: BufReader<tokio::net::tcp::OwnedReadHalf>,
+    read_half: tokio::net::tcp::OwnedReadHalf,
+    read_buf: BytesMut,
     writer: tokio::net::tcp::OwnedWriteHalf,
     cseq: u32,
     session_id: Option<String>,
@@ -596,7 +601,8 @@ impl RtspTcpConn {
 
         let (read_half, write_half) = stream.into_split();
         Ok(Self {
-            reader: BufReader::with_capacity(64 * 1024, read_half),
+            read_half,
+            read_buf: BytesMut::with_capacity(64 * 1024),
             writer: write_half,
             cseq: 1,
             session_id: None,
@@ -606,87 +612,98 @@ impl RtspTcpConn {
         })
     }
 
+    fn try_parse_packet(&mut self) -> Option<RtspPacket> {
+        while !self.read_buf.is_empty() && matches!(self.read_buf[0], b'\r' | b'\n') {
+            self.read_buf.advance(1);
+        }
+        if self.read_buf.is_empty() {
+            return None;
+        }
+
+        if self.read_buf[0] == b'$' {
+            if self.read_buf.len() < 4 {
+                return None;
+            }
+            let channel = self.read_buf[1];
+            let len = u16::from_be_bytes([self.read_buf[2], self.read_buf[3]]) as usize;
+            if self.read_buf.len() < 4 + len {
+                return None;
+            }
+            self.read_buf.advance(4);
+            let payload = self.read_buf.split_to(len).to_vec();
+            return Some(RtspPacket::Interleaved { channel, payload });
+        }
+
+        let hdr_end = self
+            .read_buf
+            .windows(4)
+            .position(|w| w == b"\r\n\r\n")
+            .map(|p| (p, 4usize))
+            .or_else(|| {
+                self.read_buf
+                    .windows(2)
+                    .position(|w| w == b"\n\n")
+                    .map(|p| (p, 2usize))
+            })?;
+
+        let hdr_bytes = &self.read_buf[..hdr_end.0];
+        let hdr_text = String::from_utf8_lossy(hdr_bytes);
+        let mut lines = hdr_text.lines();
+        let status_line = lines.next().unwrap_or_default();
+        let status = status_line
+            .split_whitespace()
+            .nth(1)
+            .and_then(|s| s.parse::<u16>().ok())
+            .unwrap_or(500);
+
+        let mut headers = HashMap::new();
+        for line in lines {
+            if let Some((k, v)) = line.split_once(':') {
+                headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
+            }
+        }
+
+        let content_len = headers
+            .get("content-length")
+            .and_then(|v| v.parse::<usize>().ok())
+            .unwrap_or(0)
+            .min(2 * 1024 * 1024);
+
+        let body_start = hdr_end.0 + hdr_end.1;
+        if self.read_buf.len() < body_start + content_len {
+            return None;
+        }
+
+        self.read_buf.advance(body_start);
+        let body = self.read_buf.split_to(content_len).to_vec();
+
+        if let Some(sess) = headers.get("session") {
+            let sess_id = sess.split(';').next().unwrap_or(sess).trim().to_string();
+            if !sess_id.is_empty() {
+                self.session_id = Some(sess_id);
+            }
+        }
+
+        Some(RtspPacket::Response(RtspResponse {
+            status,
+            headers,
+            body,
+        }))
+    }
+
     async fn read_next_packet(&mut self) -> Result<RtspPacket, AppError> {
         loop {
-            let buf = self
-                .reader
-                .fill_buf()
+            if let Some(pkt) = self.try_parse_packet() {
+                return Ok(pkt);
+            }
+            let n = self
+                .read_half
+                .read_buf(&mut self.read_buf)
                 .await
                 .map_err(|e| AppError::Rtsp(format!("RTSP read failed: {e}")))?;
-            if buf.is_empty() {
+            if n == 0 {
                 return Err(AppError::Rtsp("RTSP replay connection closed".into()));
             }
-            if buf[0] == b'$' {
-                let mut hdr = [0u8; 4];
-                self.reader
-                    .read_exact(&mut hdr)
-                    .await
-                    .map_err(|e| AppError::Rtsp(format!("RTSP interleaved header read failed: {e}")))?;
-                let channel = hdr[1];
-                let len = u16::from_be_bytes([hdr[2], hdr[3]]) as usize;
-                let mut payload = vec![0u8; len];
-                self.reader
-                    .read_exact(&mut payload)
-                    .await
-                    .map_err(|e| AppError::Rtsp(format!("RTSP interleaved payload read failed: {e}")))?;
-                return Ok(RtspPacket::Interleaved { channel, payload });
-            }
-
-            let mut status_line = String::new();
-            self.reader
-                .read_line(&mut status_line)
-                .await
-                .map_err(|e| AppError::Rtsp(format!("RTSP status line read failed: {e}")))?;
-            if status_line.trim().is_empty() {
-                continue;
-            }
-            let status = status_line
-                .split_whitespace()
-                .nth(1)
-                .and_then(|s| s.parse::<u16>().ok())
-                .unwrap_or(500);
-
-            let mut headers = HashMap::new();
-            loop {
-                let mut line = String::new();
-                self.reader
-                    .read_line(&mut line)
-                    .await
-                    .map_err(|e| AppError::Rtsp(format!("RTSP header read failed: {e}")))?;
-                let trimmed = line.trim_end_matches(&['\r', '\n'][..]);
-                if trimmed.is_empty() {
-                    break;
-                }
-                if let Some((k, v)) = trimmed.split_once(':') {
-                    headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
-                }
-            }
-
-            let content_len = headers
-                .get("content-length")
-                .and_then(|v| v.parse::<usize>().ok())
-                .unwrap_or(0)
-                .min(2 * 1024 * 1024);
-            let mut body = vec![0u8; content_len];
-            if content_len > 0 {
-                self.reader
-                    .read_exact(&mut body)
-                    .await
-                    .map_err(|e| AppError::Rtsp(format!("RTSP body read failed: {e}")))?;
-            }
-
-            if let Some(sess) = headers.get("session") {
-                let sess_id = sess.split(';').next().unwrap_or(sess).trim().to_string();
-                if !sess_id.is_empty() {
-                    self.session_id = Some(sess_id);
-                }
-            }
-
-            return Ok(RtspPacket::Response(RtspResponse {
-                status,
-                headers,
-                body,
-            }));
         }
     }
 
@@ -867,6 +884,7 @@ async fn run_rtsp_replay_session(
     mut current_speed: f32,
     mut cmd_rx: mpsc::Receiver<ReplayCmd>,
     mut stop_rx: watch::Receiver<bool>,
+    mut ws_stop_rx: watch::Receiver<bool>,
     out_tx: mpsc::Sender<WsOutMsg>,
 ) {
     let base_uri = replay_url.to_string();
@@ -977,6 +995,12 @@ async fn run_rtsp_replay_session(
         tokio::select! {
             changed = stop_rx.changed() => {
                 if changed.is_err() || *stop_rx.borrow() {
+                    let _ = conn.send_request("TEARDOWN", &base_uri, &[]).await;
+                    break;
+                }
+            }
+            changed = ws_stop_rx.changed() => {
+                if changed.is_err() || *ws_stop_rx.borrow() {
                     let _ = conn.send_request("TEARDOWN", &base_uri, &[]).await;
                     break;
                 }

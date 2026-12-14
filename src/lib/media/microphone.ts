@@ -92,9 +92,15 @@ export class MicCapture {
       video: false
     };
 
-    const stream = await navigator.mediaDevices.getUserMedia(constraints);
-    this.stream = stream;
     this.active = true;
+    const stream = await navigator.mediaDevices.getUserMedia(constraints);
+    if (!this.active) {
+      for (const track of stream.getTracks()) {
+        track.stop();
+      }
+      return;
+    }
+    this.stream = stream;
 
     const ctx = new AudioContext();
     this.ctx = ctx;

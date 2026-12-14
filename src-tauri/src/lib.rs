@@ -96,17 +96,15 @@ pub fn run() {
                     }
                 }
             }
-            RunEvent::Exit => {
-                if !cleanup_started.swap(true, Ordering::SeqCst) {
-                    let state = app_handle.state::<AppState>();
-                    tauri::async_runtime::block_on(async {
-                        state.recorder.finalize_all().await;
-                        state.replay.shutdown_all().await;
-                        state.backchannel.shutdown_all().await;
-                        state.ptz.shutdown_all().await;
-                        state.media.shutdown_all().await;
-                    });
-                }
+            RunEvent::Exit if !cleanup_started.swap(true, Ordering::SeqCst) => {
+                let state = app_handle.state::<AppState>();
+                tauri::async_runtime::block_on(async {
+                    state.recorder.finalize_all().await;
+                    state.replay.shutdown_all().await;
+                    state.backchannel.shutdown_all().await;
+                    state.ptz.shutdown_all().await;
+                    state.media.shutdown_all().await;
+                });
             }
             _ => {}
         }

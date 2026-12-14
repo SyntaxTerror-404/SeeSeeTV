@@ -74,9 +74,9 @@ impl RecorderManager {
             .get_camera(camera_id)?
             .ok_or_else(|| AppError::NotFound(format!("Camera {camera_id} not found")))?;
 
+        let bus = media.ensure_bus_for_camera(app, camera_id).await?;
         let root = resolve_output_dir(app, &self.db, "recording_dir", "videos")?;
         let (path, file) = allocate_unique_file(&root, &camera.name, "mp4")?;
-        let bus = media.ensure_bus_for_camera(app, camera_id).await?;
 
         let file_path_str = path.to_string_lossy().into_owned();
         let (stop_tx, stop_rx) = watch::channel(false);

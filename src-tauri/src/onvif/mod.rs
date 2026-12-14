@@ -472,8 +472,6 @@ fn codec_name_from_rfc6381(rfc: &str) -> String {
     let lower = rfc.to_ascii_lowercase();
     if lower.starts_with("hvc1") || lower.starts_with("hev1") || lower.contains("265") {
         "H265".into()
-    } else if lower.starts_with("avc1") || lower.contains("264") {
-        "H264".into()
     } else {
         "H264".into()
     }

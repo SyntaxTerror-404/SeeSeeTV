@@ -84,8 +84,8 @@ impl MediaManager {
         }
     }
 
-    pub(crate) fn resolve_profile<'a>(
-        camera: &'a CameraRecordDto,
+    pub(crate) fn resolve_profile(
+        camera: &CameraRecordDto,
         requested_token: Option<&str>,
     ) -> Result<(String, String), AppError> {
         if let Some(token) = requested_token {
