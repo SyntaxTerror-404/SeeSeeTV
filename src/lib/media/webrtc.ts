@@ -66,16 +66,24 @@ async function connectSharedPeer(
   onError: (err: unknown) => void
 ) {
   try {
+    const sharedStream = new MediaStream();
+    entry.stream = sharedStream;
+
     entry.pc.ontrack = (ev) => {
       if (entry.closed) return;
-      const stream = ev.streams[0] ?? new MediaStream([ev.track]);
-      entry.stream = stream;
+      for (const existing of sharedStream.getTracks()) {
+        if (existing.kind === ev.track.kind) {
+          sharedStream.removeTrack(existing);
+        }
+      }
+      sharedStream.addTrack(ev.track);
       for (const el of entry.consumers) {
-        attachStream(el, stream);
+        attachStream(el, sharedStream);
       }
     };
 
     entry.pc.addTransceiver('video', { direction: 'recvonly' });
+    entry.pc.addTransceiver('audio', { direction: 'recvonly' });
 
     const offer = await entry.pc.createOffer();
     if (entry.closed) return;

@@ -1,15 +1,20 @@
 import { isTauri } from '../ipc/client';
 import {
   deleteCamera as ipcDeleteCamera,
+  getSettings as ipcGetSettings,
   listCameras as ipcListCameras,
   reorderCameras as ipcReorderCameras,
-  saveCamera as ipcSaveCamera
+  saveCamera as ipcSaveCamera,
+  setSetting as ipcSetSetting
 } from '../ipc/cameras';
 import {
   onCameraHevcUnsupported,
   onCameraStatus,
   setHostHevcSupport,
-  streamSwitchProfile
+  streamSwitchProfile,
+  talkbackSendAudio,
+  talkbackStart,
+  talkbackStop
 } from '../ipc/stream';
 import {
   onPtzTourState,
@@ -34,6 +39,7 @@ import {
   imagingSet
 } from '../ipc/imaging';
 import { probeHevcSupport } from '../media/hevcProbe';
+import { listAudioInputs, MicCapture, type AudioInputDevice } from '../media/microphone';
 import type {
   CameraRecordDto,
   CameraStatusEvent,
@@ -253,8 +259,15 @@ class AppStore {
   pipOpen = $state<boolean>(false);
   fullscreen = $state<boolean>(false);
   talkActive = $state<boolean>(false);
-  muted = $state<boolean>(false);
-  volume = $state<number>(78);
+  talkMode = $state<'off' | 'ptt' | 'toggle'>('off');
+  talkCameraId = $state<string | null>(null);
+  talkLevel = $state<number>(0);
+  talkError = $state<string | null>(null);
+  micDeviceId = $state<string>('');
+  micDevices = $state<AudioInputDevice[]>([]);
+  snapshotDir = $state<string>('');
+  recordingDir = $state<string>('');
+  audioByCamera = $state<Record<string, { muted: boolean; volume: number }>>({});
   recording = $state<boolean>(false);
   recordingSeconds = $state<number>(0);
 
@@ -290,6 +303,27 @@ class AppStore {
   private imagingPendingPatches = new Map<string, ImagingPatchDto>();
   private clockFeedbackTimer: ReturnType<typeof setTimeout> | null = null;
   private rebootFeedbackTimer: ReturnType<typeof setTimeout> | null = null;
+  private volumePersistTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private micCapture = new MicCapture();
+  private talkStartNonce = 0;
+
+  get muted(): boolean {
+    const id = this.activeCamera?.id;
+    return id ? (this.audioByCamera[id]?.muted ?? false) : false;
+  }
+
+  get volume(): number {
+    const id = this.activeCamera?.id;
+    return id ? (this.audioByCamera[id]?.volume ?? 78) : 78;
+  }
+
+  isCameraMuted(cameraId: string): boolean {
+    return this.audioByCamera[cameraId]?.muted ?? false;
+  }
+
+  getCameraVolume(cameraId: string): number {
+    return this.audioByCamera[cameraId]?.volume ?? 78;
+  }
 
   get activeCamera(): Camera | null {
     return this.cameras.find((c) => c.id === this.activeCameraId) ?? this.cameras[0] ?? null;
@@ -381,13 +415,85 @@ class AppStore {
     this.hevcSupported = hevc.supported;
     await setHostHevcSupport(hevc.supported).catch(() => {});
 
+    await this.loadAppSettings();
     await this.refreshCameras();
+    void this.refreshMicDevices();
 
     return () => {
+      this.stopTalk();
       unlistenStatus();
       unlistenHevc();
       unlistenTour();
     };
+  }
+
+  async loadAppSettings(): Promise<void> {
+    if (!this.runningInTauri) return;
+    try {
+      const settings = await ipcGetSettings();
+      const nextAudio: Record<string, { muted: boolean; volume: number }> = {};
+      for (const s of settings) {
+        if (s.key === 'theme' && (s.value === 'dark' || s.value === 'light' || s.value === 'system')) {
+          this.applyThemeDom(s.value);
+          this.theme = s.value;
+        } else if (s.key === 'mic_device_id') {
+          this.micDeviceId = s.value;
+        } else if (s.key === 'snapshot_dir') {
+          this.snapshotDir = s.value;
+        } else if (s.key === 'recording_dir') {
+          this.recordingDir = s.value;
+        } else if (s.key.startsWith('camera_audio:')) {
+          const camId = s.key.slice('camera_audio:'.length);
+          try {
+            const parsed = JSON.parse(s.value) as { muted?: boolean; volume?: number };
+            nextAudio[camId] = {
+              muted: Boolean(parsed.muted),
+              volume:
+                typeof parsed.volume === 'number'
+                  ? Math.max(0, Math.min(100, Math.round(parsed.volume)))
+                  : 78
+            };
+          } catch {
+            // ignore malformed setting
+          }
+        }
+      }
+      this.audioByCamera = nextAudio;
+    } catch {
+      // ignore startup settings load error
+    }
+  }
+
+  async refreshMicDevices(): Promise<void> {
+    try {
+      this.micDevices = await listAudioInputs();
+      if (this.micDeviceId && !this.micDevices.some((d) => d.deviceId === this.micDeviceId)) {
+        this.micDeviceId = '';
+      }
+    } catch {
+      this.micDevices = [];
+    }
+  }
+
+  setMicDeviceId(deviceId: string) {
+    this.micDeviceId = deviceId;
+    if (this.runningInTauri) {
+      void ipcSetSetting('mic_device_id', deviceId).catch(() => {});
+    }
+  }
+
+  setSnapshotDir(dir: string) {
+    this.snapshotDir = dir.trim();
+    if (this.runningInTauri) {
+      void ipcSetSetting('snapshot_dir', this.snapshotDir).catch(() => {});
+    }
+  }
+
+  setRecordingDir(dir: string) {
+    this.recordingDir = dir.trim();
+    if (this.runningInTauri) {
+      void ipcSetSetting('recording_dir', this.recordingDir).catch(() => {});
+    }
   }
 
   async refreshCameras(): Promise<void> {
@@ -489,6 +595,9 @@ class AppStore {
   }
 
   async deleteCamera(id: string): Promise<void> {
+    if (this.talkActive && this.talkCameraId === id) {
+      this.stopTalk();
+    }
     this.clearImagingDebounce(id);
     this.clearMockPatrol(id);
     if (this.movingCameraId === id) {
@@ -512,6 +621,7 @@ class AppStore {
     this.qualityOverrides = dropKey(this.qualityOverrides);
     this.deviceInfoByCamera = dropKey(this.deviceInfoByCamera);
     this.patrolStateByCamera = dropKey(this.patrolStateByCamera);
+    this.audioByCamera = dropKey(this.audioByCamera);
     this.syncVisibleStreamProfiles();
   }
 
@@ -567,6 +677,9 @@ class AppStore {
   }
 
   selectCamera(id: string) {
+    if (this.talkActive && this.talkCameraId && this.talkCameraId !== id) {
+      this.stopTalk();
+    }
     if (this.movingCameraId && this.movingCameraId !== id) {
       this.stopPtz();
     }
@@ -636,6 +749,9 @@ class AppStore {
   }
 
   setMode(next: StreamMode) {
+    if (next !== 'live' && this.talkActive) {
+      this.stopTalk();
+    }
     this.mode = next;
   }
 
@@ -651,16 +767,117 @@ class AppStore {
     }
   }
 
+  async startTalk(mode: 'ptt' | 'toggle'): Promise<void> {
+    const cam = this.activeCamera;
+    if (!cam || this.mode !== 'live') return;
+    if (this.talkActive && this.talkCameraId === cam.id) {
+      this.talkMode = mode;
+      return;
+    }
+
+    this.stopTalk();
+    const nonce = ++this.talkStartNonce;
+    this.talkError = null;
+    this.talkActive = true;
+    this.talkMode = mode;
+    this.talkCameraId = cam.id;
+    this.talkLevel = 0;
+
+    if (!this.runningInTauri) {
+      return;
+    }
+
+    try {
+      const session = await talkbackStart(cam.id);
+      if (nonce !== this.talkStartNonce || !this.talkActive) {
+        await talkbackStop(cam.id).catch(() => {});
+        return;
+      }
+
+      await this.micCapture.start(
+        this.micDeviceId || null,
+        session.sampleRate || 8000,
+        (pcmChunk) => {
+          if (nonce !== this.talkStartNonce || !this.talkActive) return;
+          void talkbackSendAudio(cam.id, pcmChunk).catch(() => {});
+        },
+        (level) => {
+          if (nonce === this.talkStartNonce && this.talkActive) {
+            this.talkLevel = level;
+          }
+        }
+      );
+
+      if (nonce !== this.talkStartNonce || !this.talkActive) {
+        this.micCapture.stop();
+        await talkbackStop(cam.id).catch(() => {});
+      }
+    } catch (err) {
+      if (nonce === this.talkStartNonce) {
+        this.talkError = err instanceof Error ? err.message : String(err);
+        this.stopTalk();
+      }
+    }
+  }
+
+  stopTalk() {
+    this.talkStartNonce += 1;
+    const prevCamId = this.talkCameraId;
+    this.talkActive = false;
+    this.talkMode = 'off';
+    this.talkCameraId = null;
+    this.talkLevel = 0;
+    this.micCapture.stop();
+    if (this.runningInTauri && prevCamId) {
+      void talkbackStop(prevCamId).catch(() => {});
+    }
+  }
+
   toggleTalk() {
-    this.talkActive = !this.talkActive;
+    if (this.talkActive) {
+      this.stopTalk();
+    } else {
+      void this.startTalk('toggle');
+    }
   }
 
   setTalk(active: boolean) {
-    this.talkActive = active;
+    if (active) {
+      void this.startTalk('ptt');
+    } else {
+      this.stopTalk();
+    }
   }
 
-  toggleMute() {
-    this.muted = !this.muted;
+  private persistCameraAudio(cameraId: string, state: { muted: boolean; volume: number }) {
+    if (!this.runningInTauri) return;
+    const existing = this.volumePersistTimers.get(cameraId);
+    if (existing) clearTimeout(existing);
+    const timer = setTimeout(() => {
+      this.volumePersistTimers.delete(cameraId);
+      void ipcSetSetting(`camera_audio:${cameraId}`, JSON.stringify(state)).catch(() => {});
+    }, 180);
+    this.volumePersistTimers.set(cameraId, timer);
+  }
+
+  toggleMute(cameraId?: string) {
+    const camId = cameraId ?? this.activeCamera?.id;
+    if (!camId) return;
+    const prev = this.audioByCamera[camId] ?? { muted: false, volume: 78 };
+    const next = { ...prev, muted: !prev.muted };
+    this.audioByCamera = { ...this.audioByCamera, [camId]: next };
+    this.persistCameraAudio(camId, next);
+  }
+
+  setCameraVolume(cameraId: string, volume: number) {
+    const clamped = Math.max(0, Math.min(100, Math.round(volume)));
+    const prev = this.audioByCamera[cameraId] ?? { muted: false, volume: 78 };
+    const next = {
+      muted: clamped === 0 ? true : prev.muted && prev.volume === 0 ? false : prev.muted,
+      volume: clamped
+    };
+    this.audioByCamera = { ...this.audioByCamera, [cameraId]: next };
+    this.persistCameraAudio(cameraId, next);
   }
 
   toggleRecord() {
@@ -1216,8 +1433,7 @@ class AppStore {
     this.addCameraOpen = false;
   }
 
-  setTheme(mode: ThemeMode) {
-    this.theme = mode;
+  private applyThemeDom(mode: ThemeMode) {
     const resolved =
       mode === 'system'
         ? window.matchMedia('(prefers-color-scheme: light)').matches
@@ -1225,6 +1441,14 @@ class AppStore {
           : 'dark'
         : mode;
     document.documentElement.setAttribute('data-theme', resolved);
+  }
+
+  setTheme(mode: ThemeMode) {
+    this.theme = mode;
+    this.applyThemeDom(mode);
+    if (this.runningInTauri) {
+      void ipcSetSetting('theme', mode).catch(() => {});
+    }
   }
 
   scrubTimeline(pct: number) {

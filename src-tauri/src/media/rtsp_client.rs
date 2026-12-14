@@ -1,18 +1,19 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use bytes::Bytes;
 use futures_util::StreamExt;
 use retina::client::{
-    Credentials, PlayOptions, Session, SessionOptions, SetupOptions, TcpTransportOptions,
-    Transport, UdpTransportOptions,
+    Credentials, PlayOptions, Session, SessionOptions, SetupOptions, StreamDirection,
+    TcpTransportOptions, Transport, UdpTransportOptions,
 };
 use retina::codec::{CodecItem, ParametersRef};
 use tokio::sync::watch;
 use url::Url;
 
 use crate::media::bus::{
-    avcc_to_annex_b, extract_avcc_sps_pps, prepare_keyframe_annex_b, MediaBus, MediaFrame,
-    VideoAccessUnit, VideoCodec,
+    avcc_to_annex_b, extract_avcc_sps_pps, prepare_keyframe_annex_b, AudioChunk, AudioCodec,
+    AudioStreamConfig, MediaBus, MediaFrame, VideoAccessUnit, VideoCodec, VideoStreamConfig,
 };
 use crate::models::TransportProtocol;
 
@@ -97,12 +98,18 @@ where
     .map_err(|e| classify_retina_error(&e))?;
 
     let mut video_idx: Option<usize> = None;
+    let mut audio_idx: Option<usize> = None;
     let mut codec = VideoCodec::H264;
     let mut width = 0u32;
     let mut height = 0u32;
     let mut cached_sps_pps = None;
+    let mut video_config: Option<VideoStreamConfig> = None;
+    let mut audio_config: Option<AudioStreamConfig> = None;
 
     for (idx, stream) in session.streams().iter().enumerate() {
+        if stream.direction() != StreamDirection::Receiving {
+            continue;
+        }
         if stream.media() == "video" && video_idx.is_none() {
             video_idx = Some(idx);
             if let Some(ParametersRef::Video(vp)) = stream.parameters() {
@@ -113,6 +120,34 @@ where
                 if codec == VideoCodec::H264 {
                     cached_sps_pps = extract_avcc_sps_pps(vp.extra_data());
                 }
+                video_config = Some(VideoStreamConfig {
+                    codec,
+                    width,
+                    height,
+                    rfc6381_codec: vp.rfc6381_codec().to_string(),
+                    avcc_extra_data: Bytes::copy_from_slice(vp.extra_data()),
+                });
+            }
+        } else if stream.media() == "audio" && audio_idx.is_none() {
+            let detected_codec = AudioCodec::from_encoding_name(stream.encoding_name());
+            if detected_codec != AudioCodec::Other {
+                audio_idx = Some(idx);
+                let channels = stream.channels().map(|c| c.get()).unwrap_or(1);
+                let sample_rate = stream.clock_rate_hz().max(8_000);
+                let (extra_data, mp4_sample_entry) =
+                    if let Some(ParametersRef::Audio(ap)) = stream.parameters() {
+                        let se = ap.mp4_sample_entry().build().ok().map(Bytes::from);
+                        (Bytes::copy_from_slice(ap.extra_data()), se)
+                    } else {
+                        (Bytes::new(), None)
+                    };
+                audio_config = Some(AudioStreamConfig {
+                    codec: detected_codec,
+                    sample_rate,
+                    channels,
+                    extra_data,
+                    mp4_sample_entry,
+                });
             }
         }
     }
@@ -121,8 +156,11 @@ where
         .ok_or_else(|| RtspError::Transient("RTSP stream has no video track".into()))?;
 
     bus.set_sps_pps_annex_b(cached_sps_pps.clone()).await;
+    bus.set_video_config(video_config).await;
+    bus.set_audio_config(audio_config.clone()).await;
+    bus.set_last_keyframe(None).await;
 
-    let setup_transport = match transport {
+    let make_transport = || match transport {
         TransportProtocol::Tcp => Transport::Tcp(TcpTransportOptions::default()),
         TransportProtocol::Udp => Transport::Udp(UdpTransportOptions::default()),
     };
@@ -130,10 +168,23 @@ where
     session
         .setup(
             video_stream_idx,
-            SetupOptions::default().transport(setup_transport),
+            SetupOptions::default().transport(make_transport()),
         )
         .await
         .map_err(|e| classify_retina_error(&e))?;
+
+    let mut active_audio_idx: Option<usize> = None;
+    if let Some(a_idx) = audio_idx {
+        if session
+            .setup(a_idx, SetupOptions::default().transport(make_transport()))
+            .await
+            .is_ok()
+        {
+            active_audio_idx = Some(a_idx);
+        } else {
+            bus.set_audio_config(None).await;
+        }
+    }
 
     let session = session
         .play(PlayOptions::default())
@@ -166,61 +217,94 @@ where
                     return Err(RtspError::Transient("RTSP stream ended".into()));
                 };
                 let codec_item = res.map_err(|e| classify_retina_error(&e))?;
-                if let CodecItem::VideoFrame(vf) = codec_item {
-                    if vf.stream_id() != video_stream_idx {
-                        continue;
-                    }
+                match codec_item {
+                    CodecItem::VideoFrame(vf) => {
+                        if vf.stream_id() != video_stream_idx {
+                            continue;
+                        }
 
-                    if vf.has_new_parameters() {
-                        if let Some(ParametersRef::Video(vp)) =
-                            demuxed.streams()[video_stream_idx].parameters()
-                        {
-                            codec = codec_from_rfc6381(vp.rfc6381_codec());
-                            let (w, h) = vp.pixel_dimensions();
-                            width = w;
-                            height = h;
-                            if codec == VideoCodec::H264 {
-                                cached_sps_pps = extract_avcc_sps_pps(vp.extra_data());
-                                bus.set_sps_pps_annex_b(cached_sps_pps.clone()).await;
+                        if vf.has_new_parameters() {
+                            if let Some(ParametersRef::Video(vp)) =
+                                demuxed.streams()[video_stream_idx].parameters()
+                            {
+                                codec = codec_from_rfc6381(vp.rfc6381_codec());
+                                let (w, h) = vp.pixel_dimensions();
+                                width = w;
+                                height = h;
+                                if codec == VideoCodec::H264 {
+                                    cached_sps_pps = extract_avcc_sps_pps(vp.extra_data());
+                                    bus.set_sps_pps_annex_b(cached_sps_pps.clone()).await;
+                                }
+                                bus.set_video_config(Some(VideoStreamConfig {
+                                    codec,
+                                    width,
+                                    height,
+                                    rfc6381_codec: vp.rfc6381_codec().to_string(),
+                                    avcc_extra_data: Bytes::copy_from_slice(vp.extra_data()),
+                                }))
+                                .await;
                             }
                         }
-                    }
 
-                    let is_keyframe = vf.is_random_access_point();
-                    let ts_90khz = vf.timestamp().timestamp() as u64;
-                    let mut annex_b = avcc_to_annex_b(vf.data());
-                    if is_keyframe && codec == VideoCodec::H264 {
-                        annex_b = prepare_keyframe_annex_b(annex_b, cached_sps_pps.as_deref());
-                    }
+                        let is_keyframe = vf.is_random_access_point();
+                        let ts_90khz = vf.timestamp().timestamp() as u64;
+                        let mut annex_b = avcc_to_annex_b(vf.data());
+                        if is_keyframe && codec == VideoCodec::H264 {
+                            annex_b = prepare_keyframe_annex_b(annex_b, cached_sps_pps.as_deref());
+                        }
 
-                    bytes_in_window += annex_b.len() as u64;
-                    frames_in_window += 1;
+                        bytes_in_window += annex_b.len() as u64;
+                        frames_in_window += 1;
 
-                    bus.publish(MediaFrame::Video(VideoAccessUnit {
-                        data: annex_b,
-                        timestamp_90khz: ts_90khz,
-                        is_keyframe,
-                        codec,
-                        width,
-                        height,
-                    }));
-
-                    let elapsed = window_start.elapsed();
-                    if elapsed >= Duration::from_secs(1) {
-                        let secs = elapsed.as_secs_f32().max(0.001);
-                        let fps = frames_in_window as f32 / secs;
-                        let bitrate_kbps = ((bytes_in_window as f32 * 8.0) / 1000.0 / secs) as u32;
-                        on_telemetry(StreamTelemetry {
+                        let au = VideoAccessUnit {
+                            data: annex_b,
+                            timestamp_90khz: ts_90khz,
+                            is_keyframe,
                             codec,
                             width,
                             height,
-                            fps,
-                            bitrate_kbps,
-                        });
-                        window_start = Instant::now();
-                        frames_in_window = 0;
-                        bytes_in_window = 0;
+                        };
+                        if is_keyframe {
+                            bus.set_last_keyframe(Some(au.clone())).await;
+                        }
+                        bus.publish(MediaFrame::Video(au));
+
+                        let elapsed = window_start.elapsed();
+                        if elapsed >= Duration::from_secs(1) {
+                            let secs = elapsed.as_secs_f32().max(0.001);
+                            let fps = frames_in_window as f32 / secs;
+                            let bitrate_kbps = ((bytes_in_window as f32 * 8.0) / 1000.0 / secs) as u32;
+                            on_telemetry(StreamTelemetry {
+                                codec,
+                                width,
+                                height,
+                                fps,
+                                bitrate_kbps,
+                            });
+                            window_start = Instant::now();
+                            frames_in_window = 0;
+                            bytes_in_window = 0;
+                        }
                     }
+                    CodecItem::AudioFrame(af) => {
+                        if Some(af.stream_id()) != active_audio_idx {
+                            continue;
+                        }
+                        if let Some(ref cfg) = audio_config {
+                            let ts = af.timestamp().timestamp() as u64;
+                            let frame_len = af.frame_length().get();
+                            let data = Bytes::copy_from_slice(af.data());
+                            bus.publish(MediaFrame::Audio(AudioChunk {
+                                data,
+                                timestamp: ts,
+                                sample_rate: cfg.sample_rate,
+                                channels: cfg.channels,
+                                codec: cfg.codec,
+                                frame_length: frame_len,
+                            }));
+                        }
+                    }
+                    _ => {}
                 }
             }
         }

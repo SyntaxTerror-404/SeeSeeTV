@@ -2,6 +2,7 @@ use std::sync::atomic::Ordering;
 use tauri::{AppHandle, State};
 
 use crate::error::AppError;
+use crate::media::backchannel::TalkbackSessionDto;
 use crate::models::StreamStartResponse;
 use crate::state::AppState;
 
@@ -44,4 +45,29 @@ pub async fn set_host_hevc_support(
 ) -> Result<(), AppError> {
     state.host_hevc_supported.store(supported, Ordering::Relaxed);
     Ok(())
+}
+
+#[tauri::command]
+pub async fn talkback_start(
+    state: State<'_, AppState>,
+    camera_id: String,
+) -> Result<TalkbackSessionDto, AppError> {
+    state.backchannel.start(&camera_id).await
+}
+
+#[tauri::command]
+pub async fn talkback_send_audio(
+    state: State<'_, AppState>,
+    camera_id: String,
+    pcm_i16_le: Vec<u8>,
+) -> Result<(), AppError> {
+    state.backchannel.send_audio(&camera_id, pcm_i16_le).await
+}
+
+#[tauri::command]
+pub async fn talkback_stop(
+    state: State<'_, AppState>,
+    camera_id: String,
+) -> Result<(), AppError> {
+    state.backchannel.stop(&camera_id).await
 }

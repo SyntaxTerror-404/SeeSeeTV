@@ -142,6 +142,7 @@
       <button
         type="button"
         aria-pressed={app.talkActive}
+        title={app.talkError ?? 'Talk (Space)'}
         onclick={() => app.toggleTalk()}
         class="inline-flex h-[30px] items-center gap-1.5 rounded-[var(--r-ctrl)] px-2.5 text-[12px] font-medium transition-colors duration-150 {app.talkActive
           ? 'bg-[var(--status-rec)] text-white'
@@ -151,17 +152,31 @@
         <span>{app.talkActive ? 'LIVE' : 'Talk'}</span>
       </button>
 
-      <button
-        type="button"
-        aria-pressed={app.muted}
-        onclick={() => app.toggleMute()}
-        aria-label={app.muted ? 'Unmute' : 'Mute'}
-        class="inline-flex h-[30px] items-center justify-center rounded-[var(--r-ctrl)] px-2 transition-colors duration-150 {app.muted
-          ? 'bg-[var(--invert-bg)] text-[var(--invert-ink)] hover:opacity-90 active:opacity-80'
-          : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'}"
-      >
-        <Icon name={app.muted ? 'mute' : 'volume'} size={13} />
-      </button>
+      <div class="flex items-center gap-1.5 pr-1">
+        <button
+          type="button"
+          aria-pressed={app.muted}
+          onclick={() => app.toggleMute()}
+          aria-label={app.muted ? 'Unmute' : 'Mute'}
+          class="inline-flex h-[30px] items-center justify-center rounded-[var(--r-ctrl)] px-2 transition-colors duration-150 {app.muted
+            ? 'bg-[var(--invert-bg)] text-[var(--invert-ink)] hover:opacity-90 active:opacity-80'
+            : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'}"
+        >
+          <Icon name={app.muted ? 'mute' : 'volume'} size={13} />
+        </button>
+
+        <input
+          type="range"
+          min="0"
+          max="100"
+          value={app.volume}
+          aria-label="Volume"
+          oninput={(e) =>
+            app.activeCamera &&
+            app.setCameraVolume(app.activeCamera.id, Number((e.currentTarget as HTMLInputElement).value))}
+          class="h-1 w-14 cursor-pointer accent-[var(--ink-primary)]"
+        />
+      </div>
 
       <div class="mx-0.5 h-[18px] w-px bg-[var(--border-subtle)]"></div>
 

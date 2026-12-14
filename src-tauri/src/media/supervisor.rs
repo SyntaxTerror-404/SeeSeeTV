@@ -84,7 +84,7 @@ impl MediaManager {
         }
     }
 
-    fn resolve_profile<'a>(
+    pub(crate) fn resolve_profile<'a>(
         camera: &'a CameraRecordDto,
         requested_token: Option<&str>,
     ) -> Result<(String, String), AppError> {

@@ -36,6 +36,9 @@ pub fn run() {
             commands::stream::stream_stop,
             commands::stream::stream_switch_profile,
             commands::stream::set_host_hevc_support,
+            commands::stream::talkback_start,
+            commands::stream::talkback_send_audio,
+            commands::stream::talkback_stop,
             commands::ptz::ptz_move,
             commands::ptz::ptz_stop,
             commands::ptz::ptz_list_presets,
@@ -61,6 +64,7 @@ pub fn run() {
         if let RunEvent::Exit = event {
             let state = app_handle.state::<AppState>();
             tauri::async_runtime::block_on(async {
+                state.backchannel.shutdown_all().await;
                 state.ptz.shutdown_all().await;
                 state.media.shutdown_all().await;
             });

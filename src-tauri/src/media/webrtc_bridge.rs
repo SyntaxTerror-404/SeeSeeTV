@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use str0m::change::SdpOffer;
 use str0m::format::Codec;
-use str0m::media::{Frequency, MediaTime, Mid};
+use str0m::media::{Frequency, MediaKind, MediaTime, Mid};
 use str0m::net::{Protocol, Receive};
 use str0m::{Candidate, Event, Input, Output, Rtc, RtcConfig};
 use tokio::net::UdpSocket;
@@ -12,7 +12,8 @@ use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::watch;
 
 use crate::error::AppError;
-use crate::media::bus::{MediaBus, MediaFrame, VideoCodec};
+use crate::media::audio_codec::AacToPcmuTranscoder;
+use crate::media::bus::{AudioCodec, MediaBus, MediaFrame, VideoCodec};
 
 pub struct WebRtcPeerHandle {
     stop_tx: watch::Sender<bool>,
@@ -37,6 +38,9 @@ pub fn accept_loopback_offer(
     let mut rtc = RtcConfig::new()
         .clear_codecs()
         .enable_h264(true)
+        .enable_pcmu(true, false)
+        .enable_pcma(true, false)
+        .enable_opus(true, false)
         .build(now);
 
     let candidate = Candidate::host(local_addr, "udp")
@@ -75,6 +79,7 @@ async fn drain_outputs(
     rtc: &mut Rtc,
     socket: &UdpSocket,
     video_mid: &mut Option<Mid>,
+    audio_mid: &mut Option<Mid>,
     connected: &mut bool,
 ) -> Option<Instant> {
     loop {
@@ -98,9 +103,10 @@ async fn drain_outputs(
                         *connected = false;
                     }
                 }
-                Event::MediaAdded(added) => {
-                    *video_mid = Some(added.mid);
-                }
+                Event::MediaAdded(added) => match added.kind {
+                    MediaKind::Video => *video_mid = Some(added.mid),
+                    MediaKind::Audio => *audio_mid = Some(added.mid),
+                },
                 _ => {}
             },
             Err(_) => return None,
@@ -154,14 +160,25 @@ async fn run_peer_loop(
     let mut rx = bus.subscribe();
     let mut buf = vec![0u8; 65_536];
     let mut video_mid: Option<Mid> = None;
+    let mut audio_mid: Option<Mid> = None;
     let mut connected = false;
     let mut awaiting_keyframe = true;
     let mut last_dimensions: Option<(u32, u32)> = None;
     let mut prev_raw_ts: Option<u64> = None;
     let mut accum_ts_90khz: u64 = 0;
+    let mut accum_audio_ts_8khz: u64 = 0;
+    let mut accum_opus_ts_48khz: u64 = 0;
+    let mut aac_transcoder: Option<Option<AacToPcmuTranscoder>> = None;
 
     loop {
-        let Some(timeout) = drain_outputs(&mut rtc, &socket, &mut video_mid, &mut connected).await
+        let Some(timeout) = drain_outputs(
+            &mut rtc,
+            &socket,
+            &mut video_mid,
+            &mut audio_mid,
+            &mut connected,
+        )
+        .await
         else {
             break;
         };
@@ -239,7 +256,121 @@ async fn run_peer_loop(
                             awaiting_keyframe = true;
                         }
                     }
-                    Ok(MediaFrame::Audio(_)) => {}
+                    Ok(MediaFrame::Audio(chunk)) => {
+                        if !connected {
+                            continue;
+                        }
+                        let Some(mid) = audio_mid else {
+                            continue;
+                        };
+                        if chunk.codec == AudioCodec::Aac && aac_transcoder.is_none() {
+                            let built = if let Some(cfg) = bus.audio_config().await {
+                                AacToPcmuTranscoder::new(
+                                    cfg.sample_rate,
+                                    cfg.channels,
+                                    &cfg.extra_data,
+                                )
+                                .ok()
+                            } else {
+                                AacToPcmuTranscoder::new(chunk.sample_rate, chunk.channels, &[])
+                                    .ok()
+                            };
+                            aac_transcoder = Some(built);
+                        }
+
+                        match chunk.codec {
+                            AudioCodec::Pcmu | AudioCodec::Pcma => {
+                                let target_codec = if chunk.codec == AudioCodec::Pcma {
+                                    Codec::PCMA
+                                } else {
+                                    Codec::PCMU
+                                };
+                                let pt = {
+                                    let Some(writer) = rtc.writer(mid) else {
+                                        continue;
+                                    };
+                                    let Some(pt) = writer
+                                        .payload_params()
+                                        .find(|p| p.spec().codec == target_codec)
+                                        .map(|p| p.pt())
+                                    else {
+                                        continue;
+                                    };
+                                    pt
+                                };
+                                for slice in chunk.data.chunks(160) {
+                                    if slice.is_empty() {
+                                        continue;
+                                    }
+                                    let Some(writer) = rtc.writer(mid) else {
+                                        break;
+                                    };
+                                    let media_time =
+                                        MediaTime::new(accum_audio_ts_8khz, Frequency::EIGHT_KHZ);
+                                    let _ = writer.write(pt, Instant::now(), media_time, slice);
+                                    accum_audio_ts_8khz =
+                                        accum_audio_ts_8khz.saturating_add(slice.len() as u64);
+                                }
+                            }
+                            AudioCodec::Opus => {
+                                let Some(writer) = rtc.writer(mid) else {
+                                    continue;
+                                };
+                                let Some(pt) = writer
+                                    .payload_params()
+                                    .find(|p| p.spec().codec == Codec::Opus)
+                                    .map(|p| p.pt())
+                                else {
+                                    continue;
+                                };
+                                let step = if chunk.frame_length > 0 {
+                                    u64::from(chunk.frame_length)
+                                } else {
+                                    960
+                                };
+                                let media_time =
+                                    MediaTime::new(accum_opus_ts_48khz, Frequency::FORTY_EIGHT_KHZ);
+                                let _ = writer.write(pt, Instant::now(), media_time, &*chunk.data);
+                                accum_opus_ts_48khz = accum_opus_ts_48khz.saturating_add(step);
+                            }
+                            AudioCodec::Aac => {
+                                let Some(Some(ref mut transcoder)) = aac_transcoder else {
+                                    continue;
+                                };
+                                let Ok(pcmu_bytes) = transcoder.decode_to_pcmu_8khz(&chunk.data)
+                                else {
+                                    continue;
+                                };
+                                let pt = {
+                                    let Some(writer) = rtc.writer(mid) else {
+                                        continue;
+                                    };
+                                    let Some(pt) = writer
+                                        .payload_params()
+                                        .find(|p| p.spec().codec == Codec::PCMU)
+                                        .map(|p| p.pt())
+                                    else {
+                                        continue;
+                                    };
+                                    pt
+                                };
+                                for slice in pcmu_bytes.chunks(160) {
+                                    if slice.is_empty() {
+                                        continue;
+                                    }
+                                    let Some(writer) = rtc.writer(mid) else {
+                                        break;
+                                    };
+                                    let media_time =
+                                        MediaTime::new(accum_audio_ts_8khz, Frequency::EIGHT_KHZ);
+                                    let _ = writer.write(pt, Instant::now(), media_time, slice);
+                                    accum_audio_ts_8khz =
+                                        accum_audio_ts_8khz.saturating_add(slice.len() as u64);
+                                }
+                            }
+                            AudioCodec::Other => {}
+                        }
+                    }
                     Err(RecvError::Lagged(_)) => {
                         awaiting_keyframe = true;
                     }
@@ -289,6 +420,49 @@ a=fmtp:97 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42001f
         assert!(answer.contains("54321"));
         assert!(answer.contains("H264/90000"));
         assert!(answer.contains("a=sendonly"));
+    }
+
+    #[test]
+    fn accepts_browser_video_and_audio_recvonly_offer() {
+        let dual_offer = "\
+v=0\r\n\
+o=- 123456789 2 IN IP4 127.0.0.1\r\n\
+s=-\r\n\
+t=0 0\r\n\
+a=group:BUNDLE 0 1\r\n\
+a=msid-semantic: WMS\r\n\
+m=video 9 UDP/TLS/RTP/SAVPF 96\r\n\
+c=IN IP4 0.0.0.0\r\n\
+a=rtcp:9 IN IP4 0.0.0.0\r\n\
+a=ice-ufrag:testufrag\r\n\
+a=ice-pwd:testpassword123456789012\r\n\
+a=fingerprint:sha-256 00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF\r\n\
+a=setup:actpass\r\n\
+a=mid:0\r\n\
+a=recvonly\r\n\
+a=rtcp-mux\r\n\
+a=rtpmap:96 H264/90000\r\n\
+a=fmtp:96 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f\r\n\
+m=audio 9 UDP/TLS/RTP/SAVPF 111 0 8\r\n\
+c=IN IP4 0.0.0.0\r\n\
+a=rtcp:9 IN IP4 0.0.0.0\r\n\
+a=ice-ufrag:testufrag\r\n\
+a=ice-pwd:testpassword123456789012\r\n\
+a=fingerprint:sha-256 00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF\r\n\
+a=setup:actpass\r\n\
+a=mid:1\r\n\
+a=recvonly\r\n\
+a=rtcp-mux\r\n\
+a=rtpmap:111 opus/48000/2\r\n\
+a=rtpmap:0 PCMU/8000\r\n\
+a=rtpmap:8 PCMA/8000\r\n";
+
+        let local = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 54322);
+        let (_rtc, answer) = accept_loopback_offer(dual_offer, local, Instant::now()).unwrap();
+        assert!(answer.contains("m=video"));
+        assert!(answer.contains("m=audio"));
+        assert!(answer.contains("PCMU/8000") || answer.contains("opus/48000"));
+        assert_eq!(answer.matches("a=sendonly").count(), 2);
     }
 
     #[test]

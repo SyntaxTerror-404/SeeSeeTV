@@ -28,12 +28,58 @@ pub struct VideoAccessUnit {
     pub height: u32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AudioCodec {
+    Pcmu,
+    Pcma,
+    Aac,
+    Opus,
+    Other,
+}
+
+impl AudioCodec {
+    pub fn from_encoding_name(name: &str) -> Self {
+        let lower = name.trim().to_ascii_lowercase();
+        if lower == "pcmu" || lower.contains("ulaw") {
+            Self::Pcmu
+        } else if lower == "pcma" || lower.contains("alaw") {
+            Self::Pcma
+        } else if lower.contains("mpeg4-generic") || lower.contains("mp4a") || lower.contains("aac") {
+            Self::Aac
+        } else if lower == "opus" {
+            Self::Opus
+        } else {
+            Self::Other
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct VideoStreamConfig {
+    pub codec: VideoCodec,
+    pub width: u32,
+    pub height: u32,
+    pub rfc6381_codec: String,
+    pub avcc_extra_data: Bytes,
+}
+
+#[derive(Debug, Clone)]
+pub struct AudioStreamConfig {
+    pub codec: AudioCodec,
+    pub sample_rate: u32,
+    pub channels: u16,
+    pub extra_data: Bytes,
+    pub mp4_sample_entry: Option<Bytes>,
+}
+
 #[derive(Debug, Clone)]
 pub struct AudioChunk {
     pub data: Bytes,
     pub timestamp: u64,
     pub sample_rate: u32,
-    pub codec: String,
+    pub channels: u16,
+    pub codec: AudioCodec,
+    pub frame_length: u32,
 }
 
 #[derive(Debug, Clone)]
@@ -45,6 +91,9 @@ pub enum MediaFrame {
 pub struct MediaBus {
     sender: broadcast::Sender<MediaFrame>,
     sps_pps_annex_b: RwLock<Option<Bytes>>,
+    video_config: RwLock<Option<VideoStreamConfig>>,
+    audio_config: RwLock<Option<AudioStreamConfig>>,
+    last_keyframe: RwLock<Option<VideoAccessUnit>>,
 }
 
 impl Default for MediaBus {
@@ -55,10 +104,13 @@ impl Default for MediaBus {
 
 impl MediaBus {
     pub fn new() -> Self {
-        let (sender, _) = broadcast::channel(128);
+        let (sender, _) = broadcast::channel(256);
         Self {
             sender,
             sps_pps_annex_b: RwLock::new(None),
+            video_config: RwLock::new(None),
+            audio_config: RwLock::new(None),
+            last_keyframe: RwLock::new(None),
         }
     }
 
@@ -77,6 +129,33 @@ impl MediaBus {
 
     pub async fn sps_pps_annex_b(&self) -> Option<Bytes> {
         self.sps_pps_annex_b.read().await.clone()
+    }
+
+    pub async fn set_video_config(&self, cfg: Option<VideoStreamConfig>) {
+        let mut guard = self.video_config.write().await;
+        *guard = cfg;
+    }
+
+    pub async fn video_config(&self) -> Option<VideoStreamConfig> {
+        self.video_config.read().await.clone()
+    }
+
+    pub async fn set_audio_config(&self, cfg: Option<AudioStreamConfig>) {
+        let mut guard = self.audio_config.write().await;
+        *guard = cfg;
+    }
+
+    pub async fn audio_config(&self) -> Option<AudioStreamConfig> {
+        self.audio_config.read().await.clone()
+    }
+
+    pub async fn set_last_keyframe(&self, frame: Option<VideoAccessUnit>) {
+        let mut guard = self.last_keyframe.write().await;
+        *guard = frame;
+    }
+
+    pub async fn last_keyframe(&self) -> Option<VideoAccessUnit> {
+        self.last_keyframe.read().await.clone()
     }
 }
 
@@ -205,8 +284,8 @@ mod tests {
     use bytes::Bytes;
 
     use super::{
-        avcc_to_annex_b, extract_avcc_sps_pps, prepare_keyframe_annex_b, AudioChunk, MediaBus,
-        MediaFrame, VideoAccessUnit, VideoCodec,
+        avcc_to_annex_b, extract_avcc_sps_pps, prepare_keyframe_annex_b, AudioChunk, AudioCodec,
+        MediaBus, MediaFrame, VideoAccessUnit, VideoCodec,
     };
 
     #[test]
@@ -273,8 +352,10 @@ mod tests {
         bus.publish(MediaFrame::Audio(AudioChunk {
             data: Bytes::from_static(&[0xaa]),
             timestamp: 48000,
-            sample_rate: 48000,
-            codec: "PCMU".into(),
+            sample_rate: 8000,
+            channels: 1,
+            codec: AudioCodec::Pcmu,
+            frame_length: 160,
         }));
 
         assert!(matches!(rx1.recv().await.unwrap(), MediaFrame::Video(_)));

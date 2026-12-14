@@ -202,3 +202,9 @@ export interface DeviceInformationDto {
   serialNumber: string;
   hardwareId: string;
 }
+
+export interface TalkbackSessionDto {
+  cameraId: string;
+  codec: string;
+  sampleRate: number;
+}

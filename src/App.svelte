@@ -51,7 +51,7 @@
       heldPtzKeys.clear();
     }
     app.stopPtz();
-    app.setTalk(false);
+    app.stopTalk();
   }
 
   onMount(() => {
@@ -115,7 +115,9 @@
 
     if (e.key === ' ') {
       e.preventDefault();
-      if (!e.repeat) app.setTalk(true);
+      if (!e.repeat && app.mode === 'live') {
+        void app.startTalk('ptt');
+      }
       return;
     }
 
@@ -135,8 +137,8 @@
   }
 
   function handleKeyup(e: KeyboardEvent) {
-    if (e.key === ' ') {
-      app.setTalk(false);
+    if (e.key === ' ' && app.talkMode === 'ptt') {
+      app.stopTalk();
     }
     const ptzKey = ptzKeyId(e);
     if (ptzKey && heldPtzKeys.has(ptzKey)) {

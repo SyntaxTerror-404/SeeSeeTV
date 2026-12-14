@@ -315,6 +315,14 @@
 
   $effect(() => {
     if (!runningInTauri || !videoEl) return;
+    const isMuted = app.isCameraMuted(camera.id) || camera.id !== app.activeCameraId;
+    const vol = app.getCameraVolume(camera.id) / 100;
+    videoEl.muted = isMuted;
+    videoEl.volume = Math.max(0, Math.min(1, vol));
+  });
+
+  $effect(() => {
+    if (!runningInTauri || !videoEl) return;
     const camId = camera.id;
     const nonce = app.reconnectNonce[camId] ?? 0;
     const forceRestart = nonce !== lastReconnectNonce;
@@ -367,7 +375,7 @@
       bind:this={videoEl}
       autoplay
       playsinline
-      muted={app.muted || camera.id !== app.activeCameraId}
+      muted={app.isCameraMuted(camera.id) || camera.id !== app.activeCameraId}
       class="absolute inset-0 block h-full w-full bg-black object-contain"
       style:transform={videoTransform}
       style:filter={videoFilter}
@@ -440,6 +448,15 @@
         >
           {camera.quality}
         </button>
+      {/if}
+
+      {#if app.talkActive && app.talkCameraId === camera.id}
+        <span
+          class="tabular pointer-events-none inline-flex items-center gap-1.5 rounded-[var(--r-ctrl)] bg-[var(--status-rec)] px-2.5 py-1 text-[11px] font-medium text-white"
+        >
+          <span class="h-[7px] w-[7px] rounded-full bg-white"></span>
+          <span>LIVE</span>
+        </span>
       {/if}
 
       {#if app.recording && camera.id === app.activeCameraId}

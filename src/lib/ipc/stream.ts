@@ -1,6 +1,11 @@
 import type { UnlistenFn } from '@tauri-apps/api/event';
 import { invokeCommand, listenEvent } from './client';
-import type { CameraStatusEvent, HevcUnsupportedEvent, StreamStartResponse } from './types';
+import type {
+  CameraStatusEvent,
+  HevcUnsupportedEvent,
+  StreamStartResponse,
+  TalkbackSessionDto
+} from './types';
 
 export function streamStart(
   cameraId: string,
@@ -24,6 +29,21 @@ export function streamSwitchProfile(cameraId: string, profileToken: string): Pro
 
 export function setHostHevcSupport(supported: boolean): Promise<void> {
   return invokeCommand<void>('set_host_hevc_support', { supported });
+}
+
+export function talkbackStart(cameraId: string): Promise<TalkbackSessionDto> {
+  return invokeCommand<TalkbackSessionDto>('talkback_start', { cameraId });
+}
+
+export function talkbackSendAudio(cameraId: string, pcmI16Le: Uint8Array): Promise<void> {
+  return invokeCommand<void>('talkback_send_audio', {
+    cameraId,
+    pcmI16Le: Array.from(pcmI16Le)
+  });
+}
+
+export function talkbackStop(cameraId: string): Promise<void> {
+  return invokeCommand<void>('talkback_stop', { cameraId });
 }
 
 export function onCameraStatus(
