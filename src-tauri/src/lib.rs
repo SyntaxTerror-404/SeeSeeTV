@@ -62,6 +62,12 @@ pub fn run() {
             commands::capture::capture_open_folder,
             commands::capture::recording_start,
             commands::capture::recording_stop,
+            commands::playback::replay_list_segments,
+            commands::playback::replay_start,
+            commands::playback::replay_seek,
+            commands::playback::replay_set_speed,
+            commands::playback::replay_set_paused,
+            commands::playback::replay_stop,
         ])
         .build(tauri::generate_context!())
         .expect("error while building SeeSeeTV");
@@ -80,6 +86,7 @@ pub fn run() {
                         tauri::async_runtime::spawn(async move {
                             let state = handle.state::<AppState>();
                             state.recorder.finalize_all().await;
+                            state.replay.shutdown_all().await;
                             state.backchannel.shutdown_all().await;
                             state.ptz.shutdown_all().await;
                             state.media.shutdown_all().await;
@@ -94,6 +101,7 @@ pub fn run() {
                     let state = app_handle.state::<AppState>();
                     tauri::async_runtime::block_on(async {
                         state.recorder.finalize_all().await;
+                        state.replay.shutdown_all().await;
                         state.backchannel.shutdown_all().await;
                         state.ptz.shutdown_all().await;
                         state.media.shutdown_all().await;

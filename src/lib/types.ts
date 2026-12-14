@@ -73,6 +73,10 @@ export interface Camera {
 export interface RecordingSegment {
   startPct: number;
   widthPct: number;
+  recordingToken?: string;
+  startIso?: string;
+  endIso?: string;
+  kind?: 'continuous' | 'motion' | 'manual';
 }
 
 export interface DiscoveredDevice {

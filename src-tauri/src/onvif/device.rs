@@ -34,6 +34,7 @@ pub struct OnvifEndpoints {
     pub ptz_xaddr: Option<String>,
     pub imaging_xaddr: Option<String>,
     pub replay_xaddr: Option<String>,
+    pub search_xaddr: Option<String>,
     pub has_ptz: bool,
     pub has_imaging: bool,
     pub has_profile_g: bool,
@@ -243,8 +244,11 @@ pub fn parse_get_services(xml: &str) -> Result<OnvifEndpoints, AppError> {
         } else if ns.contains("/ver20/imaging/") || ns.contains("/ver10/imaging/") {
             endpoints.imaging_xaddr = Some(url);
             endpoints.has_imaging = true;
-        } else if ns.contains("/ver10/replay/") || ns.contains("/ver10/search/") {
+        } else if ns.contains("/ver10/replay/") {
             endpoints.replay_xaddr = Some(url);
+            endpoints.has_profile_g = true;
+        } else if ns.contains("/ver10/search/") {
+            endpoints.search_xaddr = Some(url);
             endpoints.has_profile_g = true;
         }
     }
@@ -273,7 +277,11 @@ pub fn parse_get_capabilities(xml: &str) -> Result<OnvifEndpoints, AppError> {
     for ext in find_all(root, "Extension") {
         if let Some(replay) = find_descendant(ext, "Replay") {
             endpoints.replay_xaddr = child_text(replay, "XAddr").map(ToOwned::to_owned);
-            endpoints.has_profile_g = endpoints.replay_xaddr.is_some();
+            endpoints.has_profile_g = endpoints.has_profile_g || endpoints.replay_xaddr.is_some();
+        }
+        if let Some(search) = find_descendant(ext, "Search") {
+            endpoints.search_xaddr = child_text(search, "XAddr").map(ToOwned::to_owned);
+            endpoints.has_profile_g = endpoints.has_profile_g || endpoints.search_xaddr.is_some();
         }
     }
 

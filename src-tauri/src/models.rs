@@ -35,6 +35,8 @@ pub struct CameraCapabilitiesDto {
     pub imaging_xaddr: Option<String>,
     pub replay_xaddr: Option<String>,
     #[serde(default)]
+    pub search_xaddr: Option<String>,
+    #[serde(default)]
     pub video_source_token: Option<String>,
 }
 

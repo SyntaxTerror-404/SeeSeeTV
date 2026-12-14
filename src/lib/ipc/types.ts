@@ -20,6 +20,7 @@ export interface CameraCapabilitiesDto {
   ptzXaddr: string | null;
   imagingXaddr: string | null;
   replayXaddr: string | null;
+  searchXaddr?: string | null;
   videoSourceToken?: string | null;
 }
 
@@ -227,4 +228,28 @@ export interface RecordingTickEvent {
   elapsedSecs: number;
   bytesWritten: number;
   filePath: string;
+}
+
+export type RecordingSegmentKind = 'continuous' | 'motion' | 'manual';
+
+export interface RecordingSegmentDto {
+  recordingToken: string;
+  startIso: string;
+  endIso: string;
+  startPct: number;
+  widthPct: number;
+  kind: RecordingSegmentKind;
+}
+
+export interface ReplaySegmentsResponseDto {
+  dateIso: string;
+  dataFromIso: string | null;
+  dataUntilIso: string | null;
+  segments: RecordingSegmentDto[];
+}
+
+export interface ReplaySessionDto {
+  sessionId: string;
+  wsUrl: string;
+  bearerToken: string;
 }

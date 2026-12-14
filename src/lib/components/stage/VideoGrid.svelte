@@ -1,10 +1,15 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { isTauri } from '../../ipc/client';
+  import { Fmp4ReplayPlayer } from '../../media/fmp4Player';
   import { app } from '../../stores/app.svelte';
   import Icon from '../icons/Icon.svelte';
   import VideoTile from './VideoTile.svelte';
 
+  const runningInTauri = isTauri();
   let nowText = $state('');
+  let replayVideoEl: HTMLVideoElement | undefined = $state();
+  let replayStreamError = $state<string | null>(null);
 
   function updateClock() {
     const d = new Date();
@@ -25,6 +30,32 @@
   });
 
   let stripCameras = $derived(app.cameras.filter((c) => c.id !== app.activeCameraId).slice(0, 3));
+
+  $effect(() => {
+    if (!runningInTauri || app.mode !== 'playback' || !replayVideoEl || !app.playbackSession) {
+      return;
+    }
+    replayStreamError = null;
+    const session = app.playbackSession;
+    const player = new Fmp4ReplayPlayer(replayVideoEl, session.wsUrl, session.bearerToken, {
+      onTime: (iso) => app.updatePlaybackTimeFromStream(iso),
+      onError: (msg) => {
+        replayStreamError = msg;
+      }
+    });
+    return () => {
+      player.destroy();
+    };
+  });
+
+  $effect(() => {
+    if (!runningInTauri || app.mode !== 'playback' || !replayVideoEl) return;
+    if (app.playbackPlaying) {
+      void replayVideoEl.play().catch(() => {});
+    } else {
+      replayVideoEl.pause();
+    }
+  });
 </script>
 
 <div class="group relative flex min-w-0 flex-1 flex-col bg-[var(--bg-stage)]">
@@ -38,6 +69,40 @@
         <Icon name="plus" size={14} />
         <span>Add Camera</span>
       </button>
+    </div>
+  {:else if app.mode === 'playback' && app.activeCamera}
+    <div class="relative h-full min-h-0 w-full min-w-0 bg-black">
+      {#if runningInTauri}
+        <video
+          bind:this={replayVideoEl}
+          data-replay-video="true"
+          autoplay
+          playsinline
+          class="absolute inset-0 block h-full w-full bg-black object-contain"
+        ></video>
+      {:else}
+        <VideoTile camera={app.activeCamera} {nowText} />
+      {/if}
+
+      <div class="pointer-events-none absolute top-3 left-3 flex items-center gap-2">
+        <span
+          class="tabular inline-flex items-center gap-2 rounded-[var(--r-ctrl)] border border-white/15 bg-black/75 px-2.5 py-1 text-[11px] text-white backdrop-blur-md"
+        >
+          <span>PLAYBACK</span>
+          <span>·</span>
+          <span>{app.activeCamera.name}</span>
+          <span>·</span>
+          <span>{app.playbackSpeed}×</span>
+        </span>
+      </div>
+
+      {#if runningInTauri && (app.playbackError || replayStreamError || (!app.playbackLoading && app.playbackSegments.length === 0))}
+        <div class="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/60">
+          <span class="rounded-[var(--r-ctrl)] border border-white/15 bg-black/80 px-3 py-1.5 text-[12px] text-white">
+            {app.playbackError ?? replayStreamError ?? 'No recordings on selected date'}
+          </span>
+        </div>
+      {/if}
     </div>
   {:else if app.layout === 'focus' && app.activeCamera}
     <div

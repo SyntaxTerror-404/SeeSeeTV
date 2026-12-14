@@ -4,6 +4,7 @@ pub mod discovery;
 pub mod imaging;
 pub mod media;
 pub mod ptz;
+pub mod replay;
 pub mod soap;
 
 use std::collections::HashMap;
@@ -34,6 +35,13 @@ pub struct PtzTarget {
 #[derive(Debug, Clone)]
 pub struct DeviceTarget {
     pub xaddr: String,
+    pub auth: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ProfileGTargets {
+    pub search_xaddr: String,
+    pub replay_xaddr: String,
     pub auth: Option<String>,
 }
 
@@ -324,6 +332,106 @@ impl OnvifClientContext {
         let target = self.resolve_device_target(camera_id).await?;
         device::system_reboot(&self.soap, &target.xaddr, target.auth.as_deref()).await
     }
+
+    pub async fn resolve_profile_g_targets(
+        &self,
+        camera_id: &str,
+    ) -> Result<ProfileGTargets, AppError> {
+        let camera = self.get_camera(camera_id)?;
+        let search_xaddr = camera
+            .capabilities
+            .search_xaddr
+            .clone()
+            .or_else(|| camera.capabilities.replay_xaddr.clone())
+            .or_else(|| camera.xaddr.clone())
+            .ok_or_else(|| {
+                AppError::Onvif("Camera does not advertise an ONVIF Profile G Search service".into())
+            })?;
+        let replay_xaddr = camera
+            .capabilities
+            .replay_xaddr
+            .clone()
+            .or_else(|| camera.capabilities.search_xaddr.clone())
+            .or_else(|| camera.xaddr.clone())
+            .ok_or_else(|| {
+                AppError::Onvif("Camera does not advertise an ONVIF Profile G Replay service".into())
+            })?;
+        let auth = self.auth_header_for_camera(&camera).await?;
+        Ok(ProfileGTargets {
+            search_xaddr,
+            replay_xaddr,
+            auth,
+        })
+    }
+
+    pub async fn list_replay_segments(
+        &self,
+        camera_id: &str,
+        date_iso: &str,
+    ) -> Result<replay::ReplaySegmentsResponseDto, AppError> {
+        let (win_start, win_end) = replay::parse_date_window_utc(date_iso)?;
+        let targets = self.resolve_profile_g_targets(camera_id).await?;
+
+        let summary = replay::get_recording_summary(
+            &self.soap,
+            &targets.search_xaddr,
+            targets.auth.as_deref(),
+        )
+        .await
+        .ok();
+
+        let search_token = replay::find_recordings(
+            &self.soap,
+            &targets.search_xaddr,
+            targets.auth.as_deref(),
+            128,
+        )
+        .await?;
+
+        let results = replay::get_recording_search_results(
+            &self.soap,
+            &targets.search_xaddr,
+            targets.auth.as_deref(),
+            &search_token,
+            0,
+            128,
+        )
+        .await;
+
+        replay::end_search(
+            &self.soap,
+            &targets.search_xaddr,
+            targets.auth.as_deref(),
+            &search_token,
+        )
+        .await;
+
+        let recordings = results?;
+        let segments =
+            replay::build_segments_for_window(&recordings, summary.as_ref(), win_start, win_end);
+
+        Ok(replay::ReplaySegmentsResponseDto {
+            date_iso: date_iso.trim().to_string(),
+            data_from_iso: summary.as_ref().map(|s| s.data_from.to_rfc3339()),
+            data_until_iso: summary.as_ref().map(|s| s.data_until.to_rfc3339()),
+            segments,
+        })
+    }
+
+    pub async fn get_replay_rtsp_uri(
+        &self,
+        camera_id: &str,
+        recording_token: &str,
+    ) -> Result<String, AppError> {
+        let targets = self.resolve_profile_g_targets(camera_id).await?;
+        replay::get_replay_uri(
+            &self.soap,
+            &targets.replay_xaddr,
+            targets.auth.as_deref(),
+            recording_token,
+        )
+        .await
+    }
 }
 
 fn build_xaddr_from_target(target: &str, port: u16) -> Result<(String, String, u16), AppError> {
@@ -464,6 +572,7 @@ async fn probe_direct_rtsp(
             ptz_xaddr: None,
             imaging_xaddr: None,
             replay_xaddr: None,
+            search_xaddr: None,
             video_source_token: None,
         },
         profiles: vec![profile],
@@ -573,6 +682,7 @@ pub async fn probe_camera(input: ProbeCameraInput) -> Result<ProbeCameraResult, 
             ptz_xaddr: endpoints.ptz_xaddr,
             imaging_xaddr: endpoints.imaging_xaddr,
             replay_xaddr: endpoints.replay_xaddr,
+            search_xaddr: endpoints.search_xaddr,
             video_source_token: parsed_profiles.video_source_token,
         },
         profiles: parsed_profiles.profiles,

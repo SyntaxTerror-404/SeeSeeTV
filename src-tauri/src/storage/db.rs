@@ -657,6 +657,7 @@ mod tests {
                 ptz_xaddr: Some("http://192.168.1.50/onvif/ptz_service".into()),
                 imaging_xaddr: None,
                 replay_xaddr: None,
+                search_xaddr: None,
                 video_source_token: None,
             },
             profiles: vec![

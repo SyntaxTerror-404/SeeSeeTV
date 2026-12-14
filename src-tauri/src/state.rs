@@ -1,7 +1,7 @@
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
-use crate::media::{BackchannelManager, MediaManager, RecorderManager};
+use crate::media::{BackchannelManager, MediaManager, RecorderManager, ReplayManager};
 use crate::onvif::ptz::{OnvifPtzTransport, PtzController, PtzTransport};
 use crate::onvif::OnvifClientContext;
 use crate::storage::{CredentialStore, Database};
@@ -13,6 +13,7 @@ pub struct AppState {
     pub media: MediaManager,
     pub backchannel: BackchannelManager,
     pub recorder: RecorderManager,
+    pub replay: ReplayManager,
     pub onvif: Arc<OnvifClientContext>,
     pub ptz: Arc<PtzController>,
 }
@@ -31,6 +32,11 @@ impl AppState {
             Arc::clone(&db),
             Arc::clone(&credentials),
         ));
+        let replay = ReplayManager::new(
+            Arc::clone(&db),
+            Arc::clone(&credentials),
+            Arc::clone(&onvif),
+        );
         let ptz_transport: Arc<dyn PtzTransport> =
             Arc::new(OnvifPtzTransport::new(Arc::clone(&onvif)));
         let ptz = Arc::new(PtzController::new(ptz_transport));
@@ -41,6 +47,7 @@ impl AppState {
             media,
             backchannel,
             recorder,
+            replay,
             onvif,
             ptz,
         }

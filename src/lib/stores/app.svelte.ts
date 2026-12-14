@@ -25,6 +25,14 @@ import {
   talkbackStop
 } from '../ipc/stream';
 import {
+  replayListSegments,
+  replaySeek,
+  replaySetPaused,
+  replaySetSpeed,
+  replayStart,
+  replayStop
+} from '../ipc/playback';
+import {
   onPtzTourState,
   ptzDeleteTour,
   ptzGotoPreset,
@@ -59,6 +67,7 @@ import type {
   PtzTourStateEvent,
   PtzTourStepDto,
   RecordingTickEvent,
+  ReplaySessionDto,
   SaveCameraInput
 } from '../ipc/types';
 import type {
@@ -167,10 +176,16 @@ export const MOCK_DISCOVERED: DiscoveredDevice[] = [
   { id: 'disc-2', name: 'Nursery', ip: '192.168.1.51', model: 'TP-Link Tapo C225' }
 ];
 
+function todayLocalIso(): string {
+  const d = new Date();
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
 export const MOCK_SEGMENTS: RecordingSegment[] = [
-  { startPct: 6, widthPct: 18 },
-  { startPct: 31, widthPct: 14 },
-  { startPct: 52, widthPct: 32 }
+  { startPct: 6, widthPct: 18, kind: 'continuous' },
+  { startPct: 31, widthPct: 14, kind: 'motion' },
+  { startPct: 52, widthPct: 32, kind: 'continuous' }
 ];
 
 const PLAYBACK_SPEEDS = [0.5, 1, 2, 4] as const;
@@ -303,9 +318,16 @@ class AppStore {
   settingsOpen = $state<boolean>(false);
 
   playbackPlaying = $state<boolean>(true);
-  playbackDate = $state<string>('2026-12-13');
+  playbackDate = $state<string>(todayLocalIso());
   playbackPct = $state<number>(62);
   playbackSpeedIndex = $state<number>(1);
+  playbackSegments = $state<RecordingSegment[]>(this.runningInTauri ? [] : MOCK_SEGMENTS);
+  playbackLoading = $state<boolean>(false);
+  playbackError = $state<string | null>(null);
+  playbackSession = $state<ReplaySessionDto | null>(null);
+  playbackCameraId = $state<string | null>(null);
+  playbackToken = $state<string | null>(null);
+  playbackScrubbing = $state<boolean>(false);
 
   private recInterval: ReturnType<typeof setInterval> | null = null;
   private toastTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -384,10 +406,12 @@ class AppStore {
   }
 
   get playbackTimecode(): string {
-    const totalMinutes = Math.round((this.playbackPct / 100) * 1440);
-    const hh = String(Math.floor(totalMinutes / 60)).padStart(2, '0');
-    const mm = String(totalMinutes % 60).padStart(2, '0');
-    return `${hh}:${mm}:08`;
+    const totalSeconds = Math.round((this.playbackPct / 100) * 86_400);
+    const clamped = Math.max(0, Math.min(86_399, totalSeconds));
+    const hh = String(Math.floor(clamped / 3600)).padStart(2, '0');
+    const mm = String(Math.floor((clamped % 3600) / 60)).padStart(2, '0');
+    const ss = String(clamped % 60).padStart(2, '0');
+    return `${hh}:${mm}:${ss}`;
   }
 
   get visibleCameras(): Camera[] {
@@ -471,6 +495,7 @@ class AppStore {
 
     return () => {
       this.stopTalk();
+      this.stopPlaybackSession();
       unlistenStatus();
       unlistenHevc();
       unlistenTour();
@@ -741,6 +766,9 @@ class AppStore {
     this.rebootFeedback = null;
     this.imagingError = null;
     this.syncVisibleStreamProfiles();
+    if (this.mode === 'playback') {
+      void this.loadPlaybackSegments();
+    }
     if (this.runningInTauri) {
       void this.loadPtzData(id, false);
       if (this.inspectorOpen && this.inspectorTab === 'imaging') {
@@ -801,10 +829,16 @@ class AppStore {
   }
 
   setMode(next: StreamMode) {
+    if (next === this.mode) return;
     if (next !== 'live' && this.talkActive) {
       this.stopTalk();
     }
     this.mode = next;
+    if (next === 'playback') {
+      void this.loadPlaybackSegments();
+    } else {
+      this.stopPlaybackSession();
+    }
   }
 
   togglePip() {
@@ -1620,20 +1654,163 @@ class AppStore {
     }
   }
 
-  scrubTimeline(pct: number) {
-    this.playbackPct = Math.max(0, Math.min(100, pct));
+  private pctToUtcIso(dateIso: string, pct: number): string {
+    const [y, m, d] = dateIso.split('-').map(Number);
+    const baseMs = Date.UTC(y || 2026, (m || 1) - 1, d || 1, 0, 0, 0);
+    const offsetMs = Math.round((Math.max(0, Math.min(100, pct)) / 100) * 86_400_000);
+    return new Date(baseMs + offsetMs).toISOString();
+  }
+
+  private isoToDatePct(dateIso: string, iso: string): number | null {
+    const [y, m, d] = dateIso.split('-').map(Number);
+    const baseMs = Date.UTC(y || 2026, (m || 1) - 1, d || 1, 0, 0, 0);
+    const ts = Date.parse(iso);
+    if (Number.isNaN(ts)) return null;
+    const pct = ((ts - baseMs) / 86_400_000) * 100;
+    return Math.max(0, Math.min(100, pct));
+  }
+
+  private pickSegmentForPct(pct: number): RecordingSegment | null {
+    if (this.playbackSegments.length === 0) return null;
+    const inside = this.playbackSegments.find(
+      (s) => pct >= s.startPct && pct <= s.startPct + s.widthPct
+    );
+    if (inside) return inside;
+    return (
+      this.playbackSegments.find((s) => s.startPct >= pct) ??
+      this.playbackSegments[this.playbackSegments.length - 1]
+    );
+  }
+
+  stopPlaybackSession() {
+    const camId = this.playbackCameraId;
+    this.playbackSession = null;
+    this.playbackCameraId = null;
+    this.playbackToken = null;
+    if (this.runningInTauri && camId) {
+      void replayStop(camId).catch(() => {});
+    }
+  }
+
+  async loadPlaybackSegments(dateIso?: string): Promise<void> {
+    if (dateIso) {
+      this.playbackDate = dateIso;
+    }
+    const cam = this.activeCamera;
+    if (!cam) return;
+
+    if (!this.runningInTauri) {
+      this.playbackSegments = MOCK_SEGMENTS;
+      this.playbackError = null;
+      return;
+    }
+
+    this.stopPlaybackSession();
+    this.playbackLoading = true;
+    this.playbackError = null;
+    try {
+      const resp = await replayListSegments(cam.id, this.playbackDate);
+      if (this.activeCamera?.id !== cam.id || this.mode !== 'playback') return;
+      this.playbackSegments = resp.segments;
+      if (resp.segments.length > 0) {
+        const first = resp.segments[0];
+        this.playbackPct = first.startPct;
+        await this.startOrSeekPlayback(cam.id, first, first.startPct);
+      }
+    } catch (err) {
+      this.playbackSegments = [];
+      this.playbackError = err instanceof Error ? err.message : String(err);
+    } finally {
+      this.playbackLoading = false;
+    }
+  }
+
+  private async startOrSeekPlayback(
+    cameraId: string,
+    segment: RecordingSegment,
+    targetPct: number
+  ): Promise<void> {
+    if (!this.runningInTauri || !segment.recordingToken) return;
+    const clampedPct = Math.max(
+      segment.startPct,
+      Math.min(segment.startPct + segment.widthPct, targetPct)
+    );
+    const startIso = this.pctToUtcIso(this.playbackDate, clampedPct);
+    this.playbackError = null;
+
+    try {
+      if (
+        this.playbackSession &&
+        this.playbackCameraId === cameraId &&
+        this.playbackToken === segment.recordingToken
+      ) {
+        await replaySeek(cameraId, startIso, this.playbackSpeed);
+      } else {
+        const session = await replayStart(
+          cameraId,
+          segment.recordingToken,
+          startIso,
+          this.playbackSpeed
+        );
+        if (this.activeCamera?.id !== cameraId || this.mode !== 'playback') {
+          await replayStop(cameraId).catch(() => {});
+          return;
+        }
+        this.playbackSession = session;
+        this.playbackCameraId = cameraId;
+        this.playbackToken = segment.recordingToken;
+      }
+      this.playbackPlaying = true;
+    } catch (err) {
+      this.playbackError = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  updatePlaybackTimeFromStream(currentIso: string) {
+    if (this.playbackScrubbing) return;
+    const pct = this.isoToDatePct(this.playbackDate, currentIso);
+    if (pct !== null) {
+      this.playbackPct = pct;
+    }
+  }
+
+  scrubTimeline(pct: number, commit = true) {
+    const clamped = Math.max(0, Math.min(100, pct));
+    this.playbackPct = clamped;
+    if (!commit || !this.runningInTauri) return;
+    const cam = this.activeCamera;
+    if (!cam) return;
+    const seg = this.pickSegmentForPct(clamped);
+    if (seg) {
+      void this.startOrSeekPlayback(cam.id, seg, clamped);
+    }
+  }
+
+  stepPlaybackSeconds(deltaSeconds: number) {
+    const deltaPct = (deltaSeconds / 86_400) * 100;
+    this.scrubTimeline(this.playbackPct + deltaPct, true);
   }
 
   stepPlayback(deltaPct: number) {
-    this.scrubTimeline(this.playbackPct + deltaPct);
+    this.scrubTimeline(this.playbackPct + deltaPct, true);
   }
 
   cyclePlaybackSpeed() {
     this.playbackSpeedIndex = (this.playbackSpeedIndex + 1) % PLAYBACK_SPEEDS.length;
+    if (this.runningInTauri && this.playbackSession && this.playbackCameraId) {
+      void replaySetSpeed(this.playbackCameraId, this.playbackSpeed).catch((err) => {
+        this.playbackError = err instanceof Error ? err.message : String(err);
+      });
+    }
   }
 
   togglePlaybackPlay() {
     this.playbackPlaying = !this.playbackPlaying;
+    if (this.runningInTauri && this.playbackSession && this.playbackCameraId) {
+      void replaySetPaused(this.playbackCameraId, !this.playbackPlaying).catch((err) => {
+        this.playbackError = err instanceof Error ? err.message : String(err);
+      });
+    }
   }
 }
 
