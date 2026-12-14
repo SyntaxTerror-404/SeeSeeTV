@@ -208,3 +208,23 @@ export interface TalkbackSessionDto {
   codec: string;
   sampleRate: number;
 }
+
+export interface SnapshotResultDto {
+  filePath: string;
+  filename: string;
+  source: string;
+  bytes: number;
+}
+
+export interface SnapshotBytesDto {
+  base64: string;
+  mimeType: string;
+}
+
+export interface RecordingTickEvent {
+  cameraId: string;
+  active: boolean;
+  elapsedSecs: number;
+  bytesWritten: number;
+  filePath: string;
+}

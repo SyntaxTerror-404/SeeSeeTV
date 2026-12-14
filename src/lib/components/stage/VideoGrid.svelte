@@ -88,14 +88,14 @@
       <span class="tabular">Saved {app.snapshotFilename}</span>
       <button
         type="button"
-        onclick={() => app.dismissSnapshotToast()}
+        onclick={() => void app.copyLastSnapshot()}
         class="rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] font-medium transition-colors duration-150 hover:bg-[var(--bg-hover)]"
       >
-        Copy
+        {app.snapshotCopied ? 'Copied' : 'Copy'}
       </button>
       <button
         type="button"
-        onclick={() => app.dismissSnapshotToast()}
+        onclick={() => void app.openLastSnapshotFolder()}
         class="rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] font-medium transition-colors duration-150 hover:bg-[var(--bg-hover)]"
       >
         Folder

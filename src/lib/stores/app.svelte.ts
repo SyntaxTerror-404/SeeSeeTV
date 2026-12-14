@@ -1,5 +1,13 @@
 import { isTauri } from '../ipc/client';
 import {
+  captureOpenFolder,
+  captureReadSnapshot,
+  captureSnapshot as ipcCaptureSnapshot,
+  onRecordingTick,
+  recordingStart,
+  recordingStop
+} from '../ipc/capture';
+import {
   deleteCamera as ipcDeleteCamera,
   getSettings as ipcGetSettings,
   listCameras as ipcListCameras,
@@ -50,6 +58,7 @@ import type {
   PtzTourDto,
   PtzTourStateEvent,
   PtzTourStepDto,
+  RecordingTickEvent,
   SaveCameraInput
 } from '../ipc/types';
 import type {
@@ -268,8 +277,9 @@ class AppStore {
   snapshotDir = $state<string>('');
   recordingDir = $state<string>('');
   audioByCamera = $state<Record<string, { muted: boolean; volume: number }>>({});
-  recording = $state<boolean>(false);
-  recordingSeconds = $state<number>(0);
+  recordingByCamera = $state<Record<string, RecordingTickEvent>>({});
+  mockRecording = $state<boolean>(false);
+  mockRecordingSeconds = $state<number>(0);
 
   ptzSpeed = $state<number>(60);
   ptzBusy = $state<boolean>(false);
@@ -285,6 +295,9 @@ class AppStore {
 
   snapshotToastVisible = $state<boolean>(false);
   snapshotFilename = $state<string>('');
+  lastSnapshotPath = $state<string>('');
+  snapshotCopied = $state<boolean>(false);
+  captureError = $state<string | null>(null);
 
   addCameraOpen = $state<boolean>(false);
   settingsOpen = $state<boolean>(false);
@@ -323,6 +336,37 @@ class AppStore {
 
   getCameraVolume(cameraId: string): number {
     return this.audioByCamera[cameraId]?.volume ?? 78;
+  }
+
+  isCameraRecording(cameraId: string): boolean {
+    if (!this.runningInTauri) {
+      return this.mockRecording && cameraId === this.activeCamera?.id;
+    }
+    return this.recordingByCamera[cameraId]?.active ?? false;
+  }
+
+  getCameraRecordingSeconds(cameraId: string): number {
+    if (!this.runningInTauri) {
+      return this.mockRecordingSeconds;
+    }
+    return this.recordingByCamera[cameraId]?.elapsedSecs ?? 0;
+  }
+
+  get recording(): boolean {
+    if (!this.runningInTauri) return this.mockRecording;
+    const activeId = this.activeCamera?.id;
+    if (activeId && this.recordingByCamera[activeId]?.active) return true;
+    return Object.values(this.recordingByCamera).some((r) => r.active);
+  }
+
+  get recordingSeconds(): number {
+    if (!this.runningInTauri) return this.mockRecordingSeconds;
+    const activeId = this.activeCamera?.id;
+    if (activeId && this.recordingByCamera[activeId]?.active) {
+      return this.recordingByCamera[activeId].elapsedSecs;
+    }
+    const anyActive = Object.values(this.recordingByCamera).find((r) => r.active);
+    return anyActive?.elapsedSecs ?? 0;
   }
 
   get activeCamera(): Camera | null {
@@ -410,6 +454,12 @@ class AppStore {
       this.hevcAlerts = { ...this.hevcAlerts, [ev.cameraId]: ev };
     });
     const unlistenTour = await onPtzTourState((ev) => this.applyTourStateEvent(ev));
+    const unlistenRec = await onRecordingTick((ev) => {
+      this.recordingByCamera = { ...this.recordingByCamera, [ev.cameraId]: ev };
+      if (!ev.active && ev.filePath) {
+        this.captureError = null;
+      }
+    });
 
     const hevc = await probeHevcSupport();
     this.hevcSupported = hevc.supported;
@@ -424,6 +474,7 @@ class AppStore {
       unlistenStatus();
       unlistenHevc();
       unlistenTour();
+      unlistenRec();
     };
   }
 
@@ -622,6 +673,7 @@ class AppStore {
     this.deviceInfoByCamera = dropKey(this.deviceInfoByCamera);
     this.patrolStateByCamera = dropKey(this.patrolStateByCamera);
     this.audioByCamera = dropKey(this.audioByCamera);
+    this.recordingByCamera = dropKey(this.recordingByCamera);
     this.syncVisibleStreamProfiles();
   }
 
@@ -881,30 +933,147 @@ class AppStore {
   }
 
   toggleRecord() {
-    this.recording = !this.recording;
-    if (this.recording) {
-      this.recordingSeconds = 0;
-      this.recInterval = setInterval(() => {
-        this.recordingSeconds += 1;
-      }, 1000);
-    } else if (this.recInterval) {
-      clearInterval(this.recInterval);
-      this.recInterval = null;
+    const cam = this.activeCamera;
+    if (!cam) return;
+
+    if (!this.runningInTauri) {
+      this.mockRecording = !this.mockRecording;
+      if (this.mockRecording) {
+        this.mockRecordingSeconds = 0;
+        this.recInterval = setInterval(() => {
+          this.mockRecordingSeconds += 1;
+        }, 1000);
+      } else if (this.recInterval) {
+        clearInterval(this.recInterval);
+        this.recInterval = null;
+      }
+      return;
+    }
+
+    this.captureError = null;
+    const isRec = this.recordingByCamera[cam.id]?.active ?? false;
+    if (isRec) {
+      void recordingStop(cam.id)
+        .then((ev) => {
+          this.recordingByCamera = { ...this.recordingByCamera, [cam.id]: ev };
+        })
+        .catch((err) => {
+          this.captureError = err instanceof Error ? err.message : String(err);
+        });
+    } else {
+      void recordingStart(cam.id)
+        .then((ev) => {
+          this.recordingByCamera = { ...this.recordingByCamera, [cam.id]: ev };
+        })
+        .catch((err) => {
+          this.captureError = err instanceof Error ? err.message : String(err);
+        });
     }
   }
 
-  captureSnapshot() {
-    const cam = this.activeCamera;
-    if (!cam) return;
-    const camSlug = cam.name.toLowerCase().replace(/\s+/g, '_');
-    const now = new Date();
-    const pad = (n: number) => String(n).padStart(2, '0');
-    this.snapshotFilename = `${camSlug}_${pad(now.getHours())}-${pad(now.getMinutes())}-${pad(now.getSeconds())}.png`;
+  private captureVideoFrameDataUrl(cameraId: string, replayMode: boolean): string | null {
+    const selector = replayMode
+      ? 'video[data-replay-video="true"]'
+      : `video[data-camera-id="${CSS.escape(cameraId)}"]`;
+    const videoEl = document.querySelector(selector) as HTMLVideoElement | null;
+    if (!videoEl || videoEl.videoWidth === 0 || videoEl.videoHeight === 0) {
+      return null;
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = videoEl.videoWidth;
+    canvas.height = videoEl.videoHeight;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.drawImage(videoEl, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/png');
+  }
+
+  private showSnapshotToast(filename: string, filePath: string) {
+    this.snapshotFilename = filename;
+    this.lastSnapshotPath = filePath;
+    this.snapshotCopied = false;
     this.snapshotToastVisible = true;
     if (this.toastTimeout) clearTimeout(this.toastTimeout);
     this.toastTimeout = setTimeout(() => {
       this.snapshotToastVisible = false;
-    }, 3200);
+    }, 3600);
+  }
+
+  async captureSnapshot(preferFallback = false): Promise<void> {
+    const cam = this.activeCamera;
+    if (!cam) return;
+
+    if (!this.runningInTauri) {
+      const camSlug = cam.name.toLowerCase().replace(/\s+/g, '_');
+      const now = new Date();
+      const pad = (n: number) => String(n).padStart(2, '0');
+      this.showSnapshotToast(
+        `${camSlug}_${pad(now.getHours())}-${pad(now.getMinutes())}-${pad(now.getSeconds())}.png`,
+        ''
+      );
+      return;
+    }
+
+    this.captureError = null;
+    const isReplay = this.mode === 'playback' || preferFallback;
+    const fallbackDataUrl = this.captureVideoFrameDataUrl(cam.id, this.mode === 'playback');
+    try {
+      const res = await ipcCaptureSnapshot(cam.id, fallbackDataUrl, isReplay);
+      this.showSnapshotToast(res.filename, res.filePath);
+    } catch (err) {
+      this.captureError = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  async copyLastSnapshot(): Promise<void> {
+    if (!this.runningInTauri || !this.lastSnapshotPath) {
+      this.dismissSnapshotToast();
+      return;
+    }
+    try {
+      const data = await captureReadSnapshot(this.lastSnapshotPath);
+      const bin = atob(data.base64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i += 1) {
+        bytes[i] = bin.charCodeAt(i);
+      }
+      let pngBlob = new Blob([bytes], { type: data.mimeType });
+      if (data.mimeType !== 'image/png') {
+        const bitmap = await createImageBitmap(pngBlob);
+        const canvas = document.createElement('canvas');
+        canvas.width = bitmap.width;
+        canvas.height = bitmap.height;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(bitmap, 0, 0);
+          const converted = await new Promise<Blob | null>((resolve) =>
+            canvas.toBlob(resolve, 'image/png')
+          );
+          if (converted) pngBlob = converted;
+        }
+        bitmap.close();
+      }
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob })]);
+      this.snapshotCopied = true;
+      setTimeout(() => {
+        this.snapshotCopied = false;
+      }, 1500);
+    } catch (err) {
+      this.captureError = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  async openLastSnapshotFolder(): Promise<void> {
+    if (!this.runningInTauri || !this.lastSnapshotPath) {
+      this.dismissSnapshotToast();
+      return;
+    }
+    try {
+      await captureOpenFolder(this.lastSnapshotPath);
+      this.dismissSnapshotToast();
+    } catch (err) {
+      this.captureError = err instanceof Error ? err.message : String(err);
+    }
   }
 
   dismissSnapshotToast() {

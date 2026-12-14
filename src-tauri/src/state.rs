@@ -1,7 +1,7 @@
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
-use crate::media::{BackchannelManager, MediaManager};
+use crate::media::{BackchannelManager, MediaManager, RecorderManager};
 use crate::onvif::ptz::{OnvifPtzTransport, PtzController, PtzTransport};
 use crate::onvif::OnvifClientContext;
 use crate::storage::{CredentialStore, Database};
@@ -12,6 +12,7 @@ pub struct AppState {
     pub host_hevc_supported: Arc<AtomicBool>,
     pub media: MediaManager,
     pub backchannel: BackchannelManager,
+    pub recorder: RecorderManager,
     pub onvif: Arc<OnvifClientContext>,
     pub ptz: Arc<PtzController>,
 }
@@ -25,6 +26,7 @@ impl AppState {
             Arc::clone(&host_hevc_supported),
         );
         let backchannel = BackchannelManager::new(Arc::clone(&db), Arc::clone(&credentials));
+        let recorder = RecorderManager::new(Arc::clone(&db));
         let onvif = Arc::new(OnvifClientContext::new(
             Arc::clone(&db),
             Arc::clone(&credentials),
@@ -38,6 +40,7 @@ impl AppState {
             host_hevc_supported,
             media,
             backchannel,
+            recorder,
             onvif,
             ptz,
         }

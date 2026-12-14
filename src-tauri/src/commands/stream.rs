@@ -26,7 +26,11 @@ pub async fn stream_stop(
     state: State<'_, AppState>,
     camera_id: String,
 ) -> Result<(), AppError> {
-    state.media.stop_stream(&app, &camera_id).await
+    let keep_for_rec = state.recorder.is_recording(&camera_id).await;
+    state
+        .media
+        .stop_stream_with_options(&app, &camera_id, keep_for_rec)
+        .await
 }
 
 #[tauri::command]

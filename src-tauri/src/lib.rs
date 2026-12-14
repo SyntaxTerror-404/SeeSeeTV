@@ -6,6 +6,7 @@ pub mod onvif;
 pub mod state;
 pub mod storage;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tauri::{Manager, RunEvent};
 
@@ -56,18 +57,50 @@ pub fn run() {
             commands::imaging::device_get_info,
             commands::imaging::device_sync_time,
             commands::imaging::device_reboot,
+            commands::capture::capture_snapshot,
+            commands::capture::capture_read_snapshot,
+            commands::capture::capture_open_folder,
+            commands::capture::recording_start,
+            commands::capture::recording_stop,
         ])
         .build(tauri::generate_context!())
         .expect("error while building SeeSeeTV");
 
-    app.run(|app_handle, event| {
-        if let RunEvent::Exit = event {
-            let state = app_handle.state::<AppState>();
-            tauri::async_runtime::block_on(async {
-                state.backchannel.shutdown_all().await;
-                state.ptz.shutdown_all().await;
-                state.media.shutdown_all().await;
-            });
+    let exit_ready = Arc::new(AtomicBool::new(false));
+    let cleanup_started = Arc::new(AtomicBool::new(false));
+
+    app.run(move |app_handle, event| {
+        match event {
+            RunEvent::ExitRequested { api, .. } => {
+                if !exit_ready.load(Ordering::SeqCst) {
+                    api.prevent_exit();
+                    if !cleanup_started.swap(true, Ordering::SeqCst) {
+                        let handle = app_handle.clone();
+                        let exit_ready_flag = Arc::clone(&exit_ready);
+                        tauri::async_runtime::spawn(async move {
+                            let state = handle.state::<AppState>();
+                            state.recorder.finalize_all().await;
+                            state.backchannel.shutdown_all().await;
+                            state.ptz.shutdown_all().await;
+                            state.media.shutdown_all().await;
+                            exit_ready_flag.store(true, Ordering::SeqCst);
+                            handle.exit(0);
+                        });
+                    }
+                }
+            }
+            RunEvent::Exit => {
+                if !cleanup_started.swap(true, Ordering::SeqCst) {
+                    let state = app_handle.state::<AppState>();
+                    tauri::async_runtime::block_on(async {
+                        state.recorder.finalize_all().await;
+                        state.backchannel.shutdown_all().await;
+                        state.ptz.shutdown_all().await;
+                        state.media.shutdown_all().await;
+                    });
+                }
+            }
+            _ => {}
         }
     });
 }

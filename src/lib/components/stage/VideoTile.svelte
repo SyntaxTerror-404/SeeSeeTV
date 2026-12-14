@@ -373,6 +373,7 @@
   {#if runningInTauri}
     <video
       bind:this={videoEl}
+      data-camera-id={camera.id}
       autoplay
       playsinline
       muted={app.isCameraMuted(camera.id) || camera.id !== app.activeCameraId}
@@ -459,12 +460,12 @@
         </span>
       {/if}
 
-      {#if app.recording && camera.id === app.activeCameraId}
+      {#if app.isCameraRecording(camera.id)}
         <span
           class="tabular pointer-events-none inline-flex items-center gap-1.5 rounded-[var(--r-ctrl)] bg-[var(--status-rec)] px-2.5 py-1 text-[11px] font-medium text-white"
         >
           <span class="h-[7px] w-[7px] rounded-full bg-white"></span>
-          <span>REC {formatDuration(app.recordingSeconds)}</span>
+          <span>REC {formatDuration(app.getCameraRecordingSeconds(camera.id))}</span>
         </span>
       {/if}
     </div>

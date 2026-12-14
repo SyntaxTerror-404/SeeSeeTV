@@ -9,6 +9,8 @@ use crate::onvif::soap::{
 
 const SOAP_GET_PROFILES_ACTION: &str = "http://www.onvif.org/ver10/media/wsdl/GetProfiles";
 const SOAP_GET_STREAM_URI_ACTION: &str = "http://www.onvif.org/ver10/media/wsdl/GetStreamUri";
+const SOAP_GET_SNAPSHOT_URI_ACTION: &str =
+    "http://www.onvif.org/ver10/media/wsdl/GetSnapshotUri";
 const SOAP_GET_VIDEO_SOURCES_ACTION: &str =
     "http://www.onvif.org/ver10/media/wsdl/GetVideoSources";
 
@@ -183,6 +185,36 @@ pub fn parse_stream_uri(xml: &str) -> Result<String, AppError> {
         .ok_or_else(|| AppError::Onvif("Missing RTSP Uri in GetStreamUri response".into()))
 }
 
+pub async fn get_snapshot_uri(
+    soap: &SoapClient,
+    media_xaddr: &str,
+    security_header: Option<&str>,
+    profile_token: &str,
+) -> Result<String, AppError> {
+    let escaped = xml_escape(profile_token);
+    let body = format!(
+        r#"<trt:GetSnapshotUri><trt:ProfileToken>{escaped}</trt:ProfileToken></trt:GetSnapshotUri>"#
+    );
+    let xml = soap
+        .post_soap(
+            media_xaddr,
+            SOAP_GET_SNAPSHOT_URI_ACTION,
+            &body,
+            security_header,
+        )
+        .await?;
+    parse_snapshot_uri(&xml)
+}
+
+pub fn parse_snapshot_uri(xml: &str) -> Result<String, AppError> {
+    let doc = Document::parse(xml)
+        .map_err(|e| AppError::Onvif(format!("Invalid GetSnapshotUri XML: {e}")))?;
+    child_text_recursive(doc.root_element(), "Uri")
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
+        .ok_or_else(|| AppError::Onvif("Missing Snapshot Uri in GetSnapshotUri response".into()))
+}
+
 pub fn select_preferred_profiles(
     profiles: &[CameraProfileDto],
 ) -> (Option<String>, Option<String>) {
@@ -219,7 +251,8 @@ pub fn select_preferred_profiles(
 #[cfg(test)]
 mod tests {
     use super::{
-        parse_get_profiles, parse_stream_uri, parse_video_sources, select_preferred_profiles,
+        parse_get_profiles, parse_snapshot_uri, parse_stream_uri, parse_video_sources,
+        select_preferred_profiles,
     };
 
     #[test]
@@ -282,5 +315,16 @@ mod tests {
         </s:Envelope>"#;
         let uri = parse_stream_uri(xml).unwrap();
         assert_eq!(uri, "rtsp://192.168.1.42:554/Streaming/Channels/101");
+    }
+
+    #[test]
+    fn parses_get_snapshot_uri() {
+        let xml = r#"<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope">
+          <s:Body><trt:GetSnapshotUriResponse xmlns:trt="http://www.onvif.org/ver10/media/wsdl" xmlns:tt="http://www.onvif.org/ver10/schema">
+            <trt:MediaUri><tt:Uri>http://192.168.1.42/onvif-http/snapshot?Profile_1</tt:Uri></trt:MediaUri>
+          </trt:GetSnapshotUriResponse></s:Body>
+        </s:Envelope>"#;
+        let uri = parse_snapshot_uri(xml).unwrap();
+        assert_eq!(uri, "http://192.168.1.42/onvif-http/snapshot?Profile_1");
     }
 }

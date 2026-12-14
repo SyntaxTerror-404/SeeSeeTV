@@ -179,9 +179,65 @@ impl MediaManager {
         })
     }
 
+    pub async fn ensure_bus_for_camera(
+        &self,
+        app: &AppHandle,
+        camera_id: &str,
+    ) -> Result<Arc<MediaBus>, AppError> {
+        let camera = self
+            .db
+            .get_camera(camera_id)?
+            .ok_or_else(|| AppError::NotFound(format!("Camera {camera_id} not found")))?;
+        let (profile_token, _) = Self::resolve_profile(&camera, None)?;
+
+        let mut sup_map = self.supervisors.lock().await;
+        if let Some(existing) = sup_map.get(camera_id) {
+            return Ok(Arc::clone(&existing.bus));
+        }
+
+        let bus = Arc::new(MediaBus::new());
+        let (profile_tx, profile_rx) = watch::channel(profile_token.clone());
+        let (stop_tx, stop_rx) = watch::channel(false);
+
+        let task = tokio::spawn(run_supervisor(
+            app.clone(),
+            camera_id.to_string(),
+            Arc::clone(&self.db),
+            Arc::clone(&self.credentials),
+            Arc::clone(&self.host_hevc_supported),
+            Arc::clone(&bus),
+            profile_rx,
+            stop_rx,
+        ));
+
+        sup_map.insert(
+            camera_id.to_string(),
+            CameraSupervisorHandle {
+                bus: Arc::clone(&bus),
+                active_profile_token: profile_token,
+                profile_tx,
+                stop_tx,
+                task,
+            },
+        );
+        Ok(bus)
+    }
+
     pub async fn stop_stream(&self, app: &AppHandle, camera_id: &str) -> Result<(), AppError> {
+        self.stop_stream_with_options(app, camera_id, false).await
+    }
+
+    pub async fn stop_stream_with_options(
+        &self,
+        app: &AppHandle,
+        camera_id: &str,
+        keep_supervisor_if_recording: bool,
+    ) -> Result<(), AppError> {
         if let Some(peer) = self.peers.lock().await.remove(camera_id) {
             peer.stop().await;
+        }
+        if keep_supervisor_if_recording {
+            return Ok(());
         }
         if let Some(sup) = self.supervisors.lock().await.remove(camera_id) {
             let _ = sup.stop_tx.send(true);

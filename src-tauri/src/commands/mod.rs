@@ -1,4 +1,5 @@
 pub mod cameras;
+pub mod capture;
 pub mod discovery;
 pub mod imaging;
 pub mod ptz;
