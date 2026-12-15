@@ -21,7 +21,7 @@
 
   --status-live: #30D158;
   --status-warn: #FF9F0A;
-  --status-rec: #FF3B30;
+  --status-rec: #D92D20;
   --status-offline: #83838B;
 
   --r-stage: 0px;
@@ -124,6 +124,16 @@
   [tabindex]:focus-visible {
     outline: 2px solid var(--ink-primary);
     outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      transition-duration: 0.01ms !important;
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+    }
   }
 }
 

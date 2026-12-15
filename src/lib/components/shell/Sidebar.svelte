@@ -164,7 +164,7 @@
               onclick={() => void app.deleteCamera(cam.id)}
               aria-label="Delete {cam.name}"
               title="Delete {cam.name}"
-              class="mr-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-[var(--r-ctrl)] opacity-0 transition-opacity duration-150 group-hover/row:opacity-100 focus-visible:opacity-100 {active
+              class="mr-1 flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--r-ctrl)] opacity-0 transition-opacity duration-150 group-hover/row:opacity-100 focus-visible:opacity-100 {active
                 ? 'text-[var(--invert-ink)] hover:bg-current/15'
                 : 'text-[var(--ink-muted)] hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)]'}"
             >

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { focusTrap } from '../../actions/focusTrap';
   import { isTauri, normalizeIpcError } from '../../ipc/client';
   import { discoverOnvifCameras, probeCameraConnection } from '../../ipc/discovery';
   import type { DiscoveredCameraDto, TransportProtocol } from '../../ipc/types';
@@ -130,7 +131,8 @@
     class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
   >
     <div
-      class="w-full max-w-[420px] rounded-[var(--r-panel)] border border-[var(--border-strong)] bg-[var(--bg-shell)] p-4"
+      use:focusTrap
+      class="max-h-[calc(100vh-2rem)] w-full max-w-[420px] overflow-y-auto rounded-[var(--r-panel)] border border-[var(--border-strong)] bg-[var(--bg-shell)] p-4"
     >
       <div class="mb-3 flex items-center justify-between">
         <h2 class="text-[14px] font-semibold text-[var(--ink-primary)]">Add Camera</h2>

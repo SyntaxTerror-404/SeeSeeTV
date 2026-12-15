@@ -268,7 +268,7 @@
                 onclick={() => void app.syncPresets()}
                 aria-label="Sync Presets"
                 title="Sync Presets"
-                class="flex h-5 w-5 items-center justify-center rounded-[var(--r-ctrl)] text-[var(--ink-muted)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] disabled:opacity-40"
+                class="flex h-6 w-6 items-center justify-center rounded-[var(--r-ctrl)] text-[var(--ink-muted)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] disabled:opacity-40"
               >
                 <Icon name="refresh" size={11} />
               </button>
@@ -279,7 +279,7 @@
               onclick={openPresetForm}
               aria-label="Add Preset"
               title="Add Preset"
-              class="flex h-5 w-5 items-center justify-center rounded-[var(--r-ctrl)] text-[var(--ink-muted)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] disabled:opacity-40"
+              class="flex h-6 w-6 items-center justify-center rounded-[var(--r-ctrl)] text-[var(--ink-muted)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] disabled:opacity-40"
             >
               <Icon name="plus" size={12} />
             </button>
@@ -356,7 +356,7 @@
                 onclick={() => void app.removePreset(preset.id)}
                 aria-label="Remove preset {preset.name}"
                 title="Remove preset {preset.name}"
-                class="mr-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-[var(--r-ctrl)] opacity-0 transition-opacity duration-150 group-hover/preset:opacity-100 focus-visible:opacity-100 {active
+                class="mr-1 flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--r-ctrl)] opacity-0 transition-opacity duration-150 group-hover/preset:opacity-100 focus-visible:opacity-100 {active
                   ? 'text-[var(--invert-ink)] hover:bg-current/15'
                   : 'text-[var(--ink-muted)] hover:bg-[var(--bg-shell)] hover:text-[var(--ink-primary)]'}"
               >
@@ -410,9 +410,9 @@
                     type="button"
                     aria-label="Remove tour step"
                     onclick={() => removeDraftStep(idx)}
-                    class="flex h-4 w-4 shrink-0 items-center justify-center text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                    class="flex h-6 w-6 shrink-0 items-center justify-center text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
                   >
-                    <Icon name="close" size={10} />
+                    <Icon name="close" size={11} />
                   </button>
                 </div>
               {/each}

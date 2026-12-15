@@ -1,0 +1,202 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-15T09:30:00+08:00",
+  "title": "Design System: SeeSeeTV",
+  "extensions": {
+    "colorMeta": {
+      "obsidian-stage": {
+        "role": "neutral",
+        "displayName": "Obsidian Stage",
+        "canonical": "#000000",
+        "tonalRamp": ["#000000", "#080808", "#111111", "#1B1B1B", "#2C2C30", "#52525B", "#9A9AA0", "#FFFFFF"]
+      },
+      "pitch-carbon-shell": {
+        "role": "neutral",
+        "displayName": "Pitch Carbon Shell",
+        "canonical": "#080808",
+        "tonalRamp": ["#000000", "#080808", "#111111", "#1B1B1B", "#27272A", "#52525B", "#A1A1AA", "#FAFAFA"]
+      },
+      "carbon-surface": {
+        "role": "neutral",
+        "displayName": "Carbon Surface",
+        "canonical": "#111111",
+        "tonalRamp": ["#080808", "#111111", "#1B1B1B", "#27272A", "#3F3F46", "#71717A", "#D4D4D8", "#FFFFFF"]
+      },
+      "pure-white-ink": {
+        "role": "neutral",
+        "displayName": "Pure White Ink",
+        "canonical": "#FFFFFF",
+        "tonalRamp": ["#09090B", "#27272A", "#52525B", "#71717A", "#A1A1AA", "#D4D4D8", "#F4F4F5", "#FFFFFF"]
+      },
+      "gallery-surround": {
+        "role": "neutral",
+        "displayName": "Gallery Surround",
+        "canonical": "#F4F4F5",
+        "tonalRamp": ["#18181B", "#3F3F46", "#6D6D76", "#A1A1AA", "#D4D4D8", "#E4E4E7", "#F4F4F5", "#FFFFFF"]
+      },
+      "live-streaming-green": {
+        "role": "semantic",
+        "displayName": "Live Streaming Green",
+        "canonical": "#30D158",
+        "tonalRamp": ["#052E16", "#14532D", "#15803D", "#16A34A", "#22C55E", "#30D158", "#86EFAC", "#DCFCE7"]
+      },
+      "reconnecting-amber": {
+        "role": "semantic",
+        "displayName": "Reconnecting Amber",
+        "canonical": "#FF9F0A",
+        "tonalRamp": ["#451A03", "#78350F", "#B45309", "#D97706", "#F59E0B", "#FF9F0A", "#FCD34D", "#FEF3C7"]
+      },
+      "recording-tally-red": {
+        "role": "semantic",
+        "displayName": "Recording Tally Red",
+        "canonical": "#D92D20",
+        "tonalRamp": ["#450A0A", "#7F1D1D", "#B91C1C", "#DC2626", "#D92D20", "#EF4444", "#FCA5A5", "#FEE2E2"]
+      }
+    },
+    "typographyMeta": {
+      "title": { "displayName": "Title", "purpose": "Titlebar wordmark and modal headings." },
+      "body": { "displayName": "Body", "purpose": "Primary camera list labels and CTA copy." },
+      "control": { "displayName": "Control", "purpose": "Buttons, tabs, inputs, segmented switches, and sliders." },
+      "label": { "displayName": "Section Header", "purpose": "Compact uppercase sidebar, inspector, and settings dividers." },
+      "mono": { "displayName": "Telemetry Mono", "purpose": "Tabular timestamps, resolutions, recording durations, and keycaps." }
+    },
+    "shadows": [
+      {
+        "name": "hud-dark",
+        "value": "0 10px 28px rgba(0, 0, 0, 0.65)",
+        "purpose": "Ambient elevation under floating stage HUD, snapshot toast, and Mini-Player bars in Dark theme."
+      },
+      {
+        "name": "hud-light",
+        "value": "0 8px 24px rgba(0, 0, 0, 0.12)",
+        "purpose": "Ambient elevation under floating stage overlays in Light theme."
+      }
+    ],
+    "motion": [
+      {
+        "name": "state-transition",
+        "value": "150ms–160ms ease",
+        "purpose": "Utilitarian hover, selection inversion, and HUD opacity transitions (disabled under prefers-reduced-motion)."
+      }
+    ],
+    "breakpoints": [
+      { "name": "pip-min", "value": "320px" },
+      { "name": "pip-default", "value": "420px" },
+      { "name": "window-min", "value": "480px" },
+      { "name": "sm", "value": "640px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Monochrome inverted action button for primary confirmations and active focus actions.",
+      "html": "<button type=\"button\" class=\"ds-btn-primary\">Connect</button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 0; border-radius: var(--r-ctrl, 2px); background: var(--invert-bg, #FFFFFF); color: var(--invert-ink, #000000); padding: 6px 12px; font-family: var(--font-ui, 'Geist', sans-serif); font-size: 12px; font-weight: 600; cursor: pointer; transition: opacity 150ms ease; } .ds-btn-primary:hover { opacity: 0.9; } .ds-btn-primary:active { opacity: 0.8; } .ds-btn-primary:focus-visible { outline: 2px solid var(--ink-primary, #FFFFFF); outline-offset: 2px; }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Flat hairline-bordered surface button for secondary workspace actions and toggles.",
+      "html": "<button type=\"button\" class=\"ds-btn-secondary\">Check Now</button>",
+      "css": ".ds-btn-secondary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--border-subtle, rgba(255,255,255,0.10)); border-radius: var(--r-ctrl, 2px); background: var(--bg-surface, #111111); color: var(--ink-secondary, #9A9AA0); padding: 6px 10px; font-family: var(--font-ui, 'Geist', sans-serif); font-size: 12px; font-weight: 500; cursor: pointer; transition: background-color 150ms ease, color 150ms ease; } .ds-btn-secondary:hover { background: var(--bg-hover, #1B1B1B); color: var(--ink-primary, #FFFFFF); } .ds-btn-secondary:focus-visible { outline: 2px solid var(--ink-primary, #FFFFFF); outline-offset: 2px; }"
+    },
+    {
+      "name": "Segmented Mode Switch",
+      "kind": "nav",
+      "refersTo": "hud-bar",
+      "description": "Titlebar Live / Playback segmented switch using monochrome inversion for the active mode.",
+      "html": "<div class=\"ds-seg\" role=\"group\" aria-label=\"Stream mode\"><button type=\"button\" class=\"ds-seg-btn ds-seg-active\" aria-pressed=\"true\">Live</button><button type=\"button\" class=\"ds-seg-btn\" aria-pressed=\"false\">Playback</button></div>",
+      "css": ".ds-seg { display: inline-flex; align-items: center; gap: 2px; padding: 4px; border-radius: var(--r-ctrl, 2px); border: 1px solid var(--border-subtle, rgba(255,255,255,0.10)); background: var(--bg-surface, #111111); } .ds-seg-btn { border: 0; border-radius: var(--r-ctrl, 2px); padding: 4px 10px; font-family: var(--font-ui, 'Geist', sans-serif); font-size: 12px; font-weight: 500; background: transparent; color: var(--ink-secondary, #9A9AA0); cursor: pointer; transition: background-color 150ms ease, color 150ms ease; } .ds-seg-btn:hover { background: var(--bg-hover, #1B1B1B); color: var(--ink-primary, #FFFFFF); } .ds-seg-active, .ds-seg-active:hover { background: var(--invert-bg, #FFFFFF); color: var(--invert-ink, #000000); } .ds-seg-btn:focus-visible { outline: 2px solid var(--ink-primary, #FFFFFF); outline-offset: 2px; }"
+    },
+    {
+      "name": "Camera Row",
+      "kind": "custom",
+      "description": "Sidebar camera row pairing a semantic health dot, truncated name, and tabular stream quality badge.",
+      "html": "<button type=\"button\" class=\"ds-cam-row\"><span class=\"ds-cam-left\"><span class=\"ds-dot-live\"></span><span class=\"ds-cam-name\">Living Room</span></span><span class=\"ds-cam-badge\">HD</span></button>",
+      "css": ".ds-cam-row { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; border: 0; border-radius: var(--r-ctrl, 2px); background: transparent; color: var(--ink-secondary, #9A9AA0); font-family: var(--font-ui, 'Geist', sans-serif); font-size: 13px; font-weight: 500; cursor: pointer; transition: background-color 150ms ease, color 150ms ease; } .ds-cam-row:hover { background: var(--bg-hover, #1B1B1B); color: var(--ink-primary, #FFFFFF); } .ds-cam-row:focus-visible { outline: 2px solid var(--ink-primary, #FFFFFF); outline-offset: 2px; } .ds-cam-left { display: flex; min-width: 0; align-items: center; gap: 8px; } .ds-dot-live { width: 7px; height: 7px; flex-shrink: 0; border-radius: 999px; background: var(--status-live, #30D158); } .ds-cam-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ds-cam-badge { flex-shrink: 0; font-family: var(--font-mono, 'Geist Mono', monospace); font-variant-numeric: tabular-nums; font-size: 11px; color: var(--ink-muted, #83838B); }"
+    },
+    {
+      "name": "Text Input",
+      "kind": "input",
+      "refersTo": "input-field",
+      "description": "Compact 28px hairline input field for directory paths, filename templates, and camera addresses.",
+      "html": "<input type=\"text\" class=\"ds-input\" value=\"{camera}_{YYYY-MM-DD}_{HH-mm-ss}\" aria-label=\"Template\" />",
+      "css": ".ds-input { height: 28px; width: 100%; min-width: 0; border-radius: var(--r-ctrl, 2px); border: 1px solid var(--border-subtle, rgba(255,255,255,0.10)); background: var(--bg-surface, #111111); padding: 0 8px; color: var(--ink-primary, #FFFFFF); font-family: var(--font-mono, 'Geist Mono', monospace); font-variant-numeric: tabular-nums; font-size: 12px; } .ds-input::placeholder { color: var(--ink-muted, #83838B); } .ds-input:focus-visible { outline: 2px solid var(--ink-primary, #FFFFFF); outline-offset: 2px; }"
+    },
+    {
+      "name": "Tally Recording Badge",
+      "kind": "chip",
+      "refersTo": "tally-badge",
+      "description": "Semantic Tally Red recording/talkback indicator with WCAG AA contrast against pure white ink.",
+      "html": "<span class=\"ds-tally\"><span class=\"ds-tally-dot\"></span><span>REC 00:42</span></span>",
+      "css": ".ds-tally { display: inline-flex; align-items: center; gap: 6px; border-radius: var(--r-ctrl, 2px); background: var(--status-rec, #D92D20); color: #FFFFFF; padding: 4px 10px; font-family: var(--font-mono, 'Geist Mono', monospace); font-variant-numeric: tabular-nums; font-size: 11px; font-weight: 500; } .ds-tally-dot { width: 7px; height: 7px; border-radius: 999px; background: #FFFFFF; }"
+    },
+    {
+      "name": "Floating Stage HUD",
+      "kind": "custom",
+      "refersTo": "hud-bar",
+      "description": "Translucent blurred stage bar holding PTZ, talkback, audio, snapshot, record, and fullscreen actions.",
+      "html": "<div class=\"ds-hud\"><button type=\"button\" class=\"ds-hud-btn\" aria-label=\"Snapshot\"><svg width=\"13\" height=\"13\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z\"/><circle cx=\"12\" cy=\"13\" r=\"4\"/></svg></button><span class=\"ds-hud-div\"></span><button type=\"button\" class=\"ds-hud-btn\">HD</button></div>",
+      "css": ".ds-hud { display: inline-flex; align-items: center; gap: 4px; padding: 6px; border-radius: var(--r-hud, 4px); border: 1px solid var(--border-strong, rgba(255,255,255,0.22)); background: var(--hud-bg, rgba(8,8,8,0.84)); backdrop-filter: blur(12px); box-shadow: var(--hud-shadow, 0 10px 28px rgba(0,0,0,0.65)); } .ds-hud-btn { display: inline-flex; height: 30px; align-items: center; justify-content: center; border: 0; border-radius: var(--r-ctrl, 2px); background: transparent; padding: 0 8px; color: var(--ink-secondary, #9A9AA0); font-family: var(--font-mono, 'Geist Mono', monospace); font-size: 11px; font-weight: 500; cursor: pointer; transition: background-color 150ms ease, color 150ms ease; } .ds-hud-btn:hover { background: var(--bg-hover, #1B1B1B); color: var(--ink-primary, #FFFFFF); } .ds-hud-btn:focus-visible { outline: 2px solid var(--ink-primary, #FFFFFF); outline-offset: 2px; } .ds-hud-div { width: 1px; height: 18px; margin: 0 2px; background: var(--border-subtle, rgba(255,255,255,0.10)); }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Darkroom Aperture",
+    "overview": "SeeSeeTV treats the user's live camera stream as the sole photographic subject in the room. Inspired by optical rangefinders and the quiet restraint of Linear and Apple Notes, the entire application shell is strictly achromatic—free of brand tints, glowing accents, taglines, and explanatory helper copy. When the window is open on a desk next to everyday work, the interface disappears into pure luminance contrast and hairline structure so attention lands immediately on the video feed.\n\nBoth Dark Theme (default for evening and ambient desk monitoring) and Light Theme (gallery-clean paper contrast for bright daylight rooms, with OS follow mode) share the exact same geometric discipline, flat docked surfaces, and monochrome inversion rules.",
+    "keyCharacteristics": [
+      "100% achromatic interface chrome with zero decorative accent hues.",
+      "Semantic color reserved strictly for physical hardware and stream states (Live, Reconnecting, Recording / Live Mic).",
+      "Monochrome inversion (Pure White Ink on Obsidian Stage in Dark; Carbon Ink on Pure White Surface in Light) for active selections and primary actions.",
+      "Razor optical geometry (square video stage, crisp 2px controls, 3px panels, 4px floating HUD) and 1px hairline borders.",
+      "Fast, utilitarian state transitions (150–160ms) respecting prefers-reduced-motion with zero ornamental motion."
+    ],
+    "rules": [
+      {
+        "name": "The Aperture Rule",
+        "body": "Chrome is 100% achromatic. Chromatic color enters the interface strictly to report physical stream or hardware state (Live, Reconnecting, Recording / Live Mic)—never as decorative accent, gradient, or brand tint.",
+        "section": "colors"
+      },
+      {
+        "name": "The Monochrome Inversion Rule",
+        "body": "Active selections, primary actions, and selected mode toggles invert foreground and background rather than introducing a colored accent fill.",
+        "section": "colors"
+      },
+      {
+        "name": "The Tabular Telemetry Rule",
+        "body": "Every live timestamp, recording elapsed duration, resolution/bitrate readout, and scrub timecode uses font-variant-numeric: tabular-nums in Geist Mono so ticking numbers never shift adjacent controls.",
+        "section": "typography"
+      },
+      {
+        "name": "The Fixed Operate Scale Rule",
+        "body": "Keep typography steps tight (11px strict floor to 14px UI headers) without fluid clamp() scaling for predictable desktop DPI legibility.",
+        "section": "typography"
+      },
+      {
+        "name": "The Zero-Clutter Layout Rule",
+        "body": "Cut all taglines, helper text, and secondary explanatory labels; if a control or panel needs prose to make sense, fix the spatial grouping or icon-plus-label clarity instead.",
+        "section": "layout"
+      },
+      {
+        "name": "The Flat-Chrome Rule",
+        "body": "Docked panels never cast shadows; depth appears only when an overlay floats above the video stage.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do keep every docked surface strictly achromatic (#000000–#1B1B1B in Dark, #F4F4F5–#FFFFFF in Light) and use monochrome inversion for active selections.",
+      "Do pair semantic status dots (Live green, Reconnecting amber, Recording/Live Mic red) with clear concise labels or tooltips so states never depend on color alone.",
+      "Do preserve >=4.5:1 contrast for all text, timecodes, tally badges (#D92D20 dark / #DC2626 light), and interactive icons in both Dark and Light themes.",
+      "Do theme native scrollbars, text selection, prefers-reduced-motion, modal focus traps, and :focus-visible outlines directly from the monochrome palette.",
+      "Do keep functional UI text at 11px or larger and interactive icon targets at 24×24px (h-6 w-6) or larger."
+    ],
+    "donts": [
+      "Don't introduce colored brand accents, gradient text, neon glows, or decorative border-left stripes anywhere in the shell.",
+      "Don't add taglines, onboarding subtitles, helper text under sliders/forms, or eyebrow/kicker labels above headings.",
+      "Don't use bubbly pill corners (8px+ or 999px) on buttons, sidebars, or video tiles, or wrap controls inside nested cards.",
+      "Don't animate static status dots with decorative infinite pulse loops, or use emojis in place of 1.5px-stroke SVG icons."
+    ]
+  }
+}
