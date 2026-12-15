@@ -168,7 +168,7 @@ async fn run_peer_loop(
     let mut accum_ts_90khz: u64 = 0;
     let mut accum_audio_ts_8khz: u64 = 0;
     let mut accum_opus_ts_48khz: u64 = 0;
-    let mut aac_transcoder: Option<Option<AacToPcmuTranscoder>> = None;
+    let mut aac_transcoder: Option<(u32, u16, Option<AacToPcmuTranscoder>)> = None;
 
     loop {
         let Some(timeout) = drain_outputs(
@@ -263,7 +263,12 @@ async fn run_peer_loop(
                         let Some(mid) = audio_mid else {
                             continue;
                         };
-                        if chunk.codec == AudioCodec::Aac && aac_transcoder.is_none() {
+                        let needs_aac_rebuild = chunk.codec == AudioCodec::Aac
+                            && !matches!(
+                                aac_transcoder,
+                                Some((sr, ch, _)) if sr == chunk.sample_rate && ch == chunk.channels
+                            );
+                        if needs_aac_rebuild {
                             let built = if let Some(cfg) = bus.audio_config().await {
                                 AacToPcmuTranscoder::new(
                                     cfg.sample_rate,
@@ -275,7 +280,7 @@ async fn run_peer_loop(
                                 AacToPcmuTranscoder::new(chunk.sample_rate, chunk.channels, &[])
                                     .ok()
                             };
-                            aac_transcoder = Some(built);
+                            aac_transcoder = Some((chunk.sample_rate, chunk.channels, built));
                         }
 
                         match chunk.codec {
@@ -334,7 +339,7 @@ async fn run_peer_loop(
                                 accum_opus_ts_48khz = accum_opus_ts_48khz.saturating_add(step);
                             }
                             AudioCodec::Aac => {
-                                let Some(Some(ref mut transcoder)) = aac_transcoder else {
+                                let Some((_, _, Some(ref mut transcoder))) = aac_transcoder else {
                                     continue;
                                 };
                                 let Ok(pcmu_bytes) = transcoder.decode_to_pcmu_8khz(&chunk.data)

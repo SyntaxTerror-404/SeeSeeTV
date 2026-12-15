@@ -155,40 +155,42 @@ where
     let video_stream_idx = video_idx
         .ok_or_else(|| RtspError::Transient("RTSP stream has no video track".into()))?;
 
-    bus.set_sps_pps_annex_b(cached_sps_pps.clone()).await;
     bus.set_video_config(video_config).await;
     bus.set_audio_config(audio_config.clone()).await;
-    bus.set_last_keyframe(None).await;
 
     let make_transport = || match transport {
         TransportProtocol::Tcp => Transport::Tcp(TcpTransportOptions::default()),
         TransportProtocol::Udp => Transport::Udp(UdpTransportOptions::default()),
     };
 
-    session
-        .setup(
+    tokio::time::timeout(
+        Duration::from_secs(8),
+        session.setup(
             video_stream_idx,
             SetupOptions::default().transport(make_transport()),
-        )
-        .await
-        .map_err(|e| classify_retina_error(&e))?;
+        ),
+    )
+    .await
+    .map_err(|_| RtspError::Transient("RTSP SETUP timed out".into()))?
+    .map_err(|e| classify_retina_error(&e))?;
 
     let mut active_audio_idx: Option<usize> = None;
     if let Some(a_idx) = audio_idx {
-        if session
-            .setup(a_idx, SetupOptions::default().transport(make_transport()))
-            .await
-            .is_ok()
-        {
+        let audio_setup = tokio::time::timeout(
+            Duration::from_secs(8),
+            session.setup(a_idx, SetupOptions::default().transport(make_transport())),
+        )
+        .await;
+        if matches!(audio_setup, Ok(Ok(()))) {
             active_audio_idx = Some(a_idx);
         } else {
             bus.set_audio_config(None).await;
         }
     }
 
-    let session = session
-        .play(PlayOptions::default())
+    let session = tokio::time::timeout(Duration::from_secs(8), session.play(PlayOptions::default()))
         .await
+        .map_err(|_| RtspError::Transient("RTSP PLAY timed out".into()))?
         .map_err(|e| classify_retina_error(&e))?;
 
     let mut demuxed = session.demuxed().map_err(|e| classify_retina_error(&e))?;
@@ -204,6 +206,9 @@ where
     let mut window_start = Instant::now();
     let mut frames_in_window = 0u32;
     let mut bytes_in_window = 0u64;
+    let stall_timeout = Duration::from_secs(15);
+    let stall = tokio::time::sleep(stall_timeout);
+    tokio::pin!(stall);
 
     loop {
         tokio::select! {
@@ -212,10 +217,14 @@ where
                     return Ok(());
                 }
             }
+            () = &mut stall => {
+                return Err(RtspError::Transient("RTSP stream stalled (no media for 15s)".into()));
+            }
             item = demuxed.next() => {
                 let Some(res) = item else {
                     return Err(RtspError::Transient("RTSP stream ended".into()));
                 };
+                stall.as_mut().reset(tokio::time::Instant::now() + stall_timeout);
                 let codec_item = res.map_err(|e| classify_retina_error(&e))?;
                 match codec_item {
                     CodecItem::VideoFrame(vf) => {
@@ -233,7 +242,6 @@ where
                                 height = h;
                                 if codec == VideoCodec::H264 {
                                     cached_sps_pps = extract_avcc_sps_pps(vp.extra_data());
-                                    bus.set_sps_pps_annex_b(cached_sps_pps.clone()).await;
                                 }
                                 bus.set_video_config(Some(VideoStreamConfig {
                                     codec,
@@ -264,9 +272,6 @@ where
                             width,
                             height,
                         };
-                        if is_keyframe {
-                            bus.set_last_keyframe(Some(au.clone())).await;
-                        }
                         bus.publish(MediaFrame::Video(au));
 
                         let elapsed = window_start.elapsed();

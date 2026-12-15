@@ -128,15 +128,23 @@ impl MediaManager {
             prev_peer.stop().await;
         }
 
-        let bus = {
+        let (bus, spawned_new) = {
             let mut sup_map = self.supervisors.lock().await;
-            if let Some(existing) = sup_map.get_mut(camera_id) {
-                if existing.active_profile_token != profile_token {
-                    existing.active_profile_token = profile_token.clone();
-                    let _ = existing.profile_tx.send(profile_token.clone());
-                }
-                Arc::clone(&existing.bus)
+            let reuse_bus = sup_map
+                .get_mut(camera_id)
+                .filter(|existing| !existing.task.is_finished())
+                .map(|existing| {
+                    if existing.active_profile_token != profile_token {
+                        existing.active_profile_token = profile_token.clone();
+                        let _ = existing.profile_tx.send(profile_token.clone());
+                    }
+                    Arc::clone(&existing.bus)
+                });
+
+            if let Some(bus) = reuse_bus {
+                (bus, false)
             } else {
+                sup_map.remove(camera_id);
                 let bus = Arc::new(MediaBus::new());
                 let (profile_tx, profile_rx) = watch::channel(profile_token.clone());
                 let (stop_tx, stop_rx) = watch::channel(false);
@@ -162,11 +170,22 @@ impl MediaManager {
                         task,
                     },
                 );
-                bus
+                (bus, true)
             }
         };
 
-        let (sdp_answer, peer_handle) = start_loopback_peer(sdp_offer, bus).await?;
+        let (sdp_answer, peer_handle) = match start_loopback_peer(sdp_offer, bus).await {
+            Ok(pair) => pair,
+            Err(err) => {
+                if spawned_new {
+                    if let Some(sup) = self.supervisors.lock().await.remove(camera_id) {
+                        let _ = sup.stop_tx.send(true);
+                        let _ = sup.task.await;
+                    }
+                }
+                return Err(err);
+            }
+        };
         self.peers
             .lock()
             .await
@@ -191,9 +210,10 @@ impl MediaManager {
         let (profile_token, _) = Self::resolve_profile(&camera, None)?;
 
         let mut sup_map = self.supervisors.lock().await;
-        if let Some(existing) = sup_map.get(camera_id) {
+        if let Some(existing) = sup_map.get(camera_id).filter(|e| !e.task.is_finished()) {
             return Ok(Arc::clone(&existing.bus));
         }
+        sup_map.remove(camera_id);
 
         let bus = Arc::new(MediaBus::new());
         let (profile_tx, profile_rx) = watch::channel(profile_token.clone());
@@ -322,9 +342,10 @@ pub fn evaluate_hevc_compatibility(
     active_profile_token: &str,
     detected_codec: VideoCodec,
     profiles: &[CameraProfileDto],
-    host_hevc_supported: bool,
+    _host_hevc_supported: bool,
 ) -> Option<HevcUnsupportedEvent> {
-    if detected_codec != VideoCodec::H265 || host_hevc_supported {
+    // shortcut: loopback WebRTC bridge only packetizes H.264, always warn on H.265 until H.265 RTP is added
+    if detected_codec != VideoCodec::H265 {
         return None;
     }
 
@@ -436,6 +457,8 @@ async fn run_supervisor(
         let profiles_clone = camera.profiles.clone();
         let hevc_flag = Arc::clone(&host_hevc_supported);
         let mut hevc_alert_emitted = false;
+        let streamed_frames = Arc::new(AtomicBool::new(false));
+        let streamed_frames_cb = Arc::clone(&streamed_frames);
 
         let mut ingest_fut = Box::pin(run_rtsp_ingest(
             &uri_clone,
@@ -445,6 +468,9 @@ async fn run_supervisor(
             bus_clone,
             ingest_stop_rx,
             |telemetry| {
+                if telemetry.fps > 0.0 || telemetry.bitrate_kbps > 0 {
+                    streamed_frames_cb.store(true, Ordering::Relaxed);
+                }
                 if !hevc_alert_emitted {
                     if let Some(ev) = evaluate_hevc_compatibility(
                         &cam_id_clone,
@@ -508,6 +534,9 @@ async fn run_supervisor(
         match ingest_result {
             Ok(()) => break,
             Err(err) => {
+                if streamed_frames.swap(false, Ordering::Relaxed) {
+                    attempt = 0;
+                }
                 attempt = attempt.saturating_add(1);
                 let next_state = next_state_on_error(&err, attempt);
                 let is_auth = matches!(next_state, SupervisorState::AuthError);
@@ -638,7 +667,7 @@ mod tests {
     }
 
     #[test]
-    fn hevc_supported_host_or_h264_stream_emits_nothing() {
+    fn hevc_stream_always_alerts_and_h264_emits_nothing() {
         let profiles = vec![
             profile("main_h265", "H265", 2560, 1440),
             profile("sub_h264", "H264", 640, 360),
@@ -650,7 +679,7 @@ mod tests {
             &profiles,
             true,
         )
-        .is_none());
+        .is_some());
         assert!(evaluate_hevc_compatibility(
             "cam-1",
             "sub_h264",

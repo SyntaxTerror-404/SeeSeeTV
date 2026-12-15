@@ -33,6 +33,7 @@ pub fn pcm_i16_to_ulaw(sample: i16) -> u8 {
 }
 
 /// Converts a ITU-T G.711 u-law byte back to a 16-bit linear PCM sample.
+#[cfg(test)]
 #[inline]
 pub fn ulaw_to_pcm_i16(ulaw: u8) -> i16 {
     let val = !ulaw;
@@ -141,7 +142,19 @@ pub fn encode_pcm_i16_le_for_backchannel(
 pub struct AacToPcmuTranscoder {
     decoder: Box<dyn Decoder>,
     sample_rate: u32,
-    channels: usize,
+}
+
+fn resolve_decoded_rate_and_channels(
+    spec_rate: u32,
+    spec_channels: usize,
+    fallback_rate: u32,
+) -> (u32, usize) {
+    let rate = if spec_rate > 0 {
+        spec_rate
+    } else {
+        fallback_rate
+    };
+    (rate, spec_channels.max(1))
 }
 
 impl AacToPcmuTranscoder {
@@ -168,7 +181,6 @@ impl AacToPcmuTranscoder {
         Ok(Self {
             decoder,
             sample_rate: sample_rate.max(8_000),
-            channels: usize::from(channels.max(1)),
         })
     }
 
@@ -183,8 +195,8 @@ impl AacToPcmuTranscoder {
             .map_err(|e| format!("AAC decode error: {e}"))?;
 
         let spec = *decoded.spec();
-        let src_rate = spec.rate.max(self.sample_rate);
-        let ch_count = spec.channels.count().max(self.channels).max(1);
+        let (src_rate, ch_count) =
+            resolve_decoded_rate_and_channels(spec.rate, spec.channels.count(), self.sample_rate);
         let frames = match &decoded {
             AudioBufferRef::F32(b) => b.frames(),
             AudioBufferRef::S16(b) => b.frames(),
@@ -283,5 +295,18 @@ mod tests {
         // 48 kHz AAC-LC stereo AudioSpecificConfig: 0x11 0x90
         let tx = AacToPcmuTranscoder::new(48_000, 2, &[0x11, 0x90]);
         assert!(tx.is_ok(), "AAC transcoder init failed: {:?}", tx.err());
+    }
+
+    #[test]
+    fn decoded_aac_spec_overrides_higher_sdp_rate_and_channels() {
+        use super::resolve_decoded_rate_and_channels;
+
+        // Even if SDP claimed 48kHz stereo, decoded 16kHz mono buffer uses actual spec
+        assert_eq!(
+            resolve_decoded_rate_and_channels(16_000, 1, 48_000),
+            (16_000, 1)
+        );
+        // Zero rate falls back to configured rate, zero channels clamps to 1
+        assert_eq!(resolve_decoded_rate_and_channels(0, 0, 16_000), (16_000, 1));
     }
 }

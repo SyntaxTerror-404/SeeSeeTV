@@ -90,10 +90,8 @@ pub enum MediaFrame {
 
 pub struct MediaBus {
     sender: broadcast::Sender<MediaFrame>,
-    sps_pps_annex_b: RwLock<Option<Bytes>>,
     video_config: RwLock<Option<VideoStreamConfig>>,
     audio_config: RwLock<Option<AudioStreamConfig>>,
-    last_keyframe: RwLock<Option<VideoAccessUnit>>,
 }
 
 impl Default for MediaBus {
@@ -107,10 +105,8 @@ impl MediaBus {
         let (sender, _) = broadcast::channel(256);
         Self {
             sender,
-            sps_pps_annex_b: RwLock::new(None),
             video_config: RwLock::new(None),
             audio_config: RwLock::new(None),
-            last_keyframe: RwLock::new(None),
         }
     }
 
@@ -120,15 +116,6 @@ impl MediaBus {
 
     pub fn publish(&self, frame: MediaFrame) {
         let _ = self.sender.send(frame);
-    }
-
-    pub async fn set_sps_pps_annex_b(&self, sps_pps: Option<Bytes>) {
-        let mut guard = self.sps_pps_annex_b.write().await;
-        *guard = sps_pps;
-    }
-
-    pub async fn sps_pps_annex_b(&self) -> Option<Bytes> {
-        self.sps_pps_annex_b.read().await.clone()
     }
 
     pub async fn set_video_config(&self, cfg: Option<VideoStreamConfig>) {
@@ -147,15 +134,6 @@ impl MediaBus {
 
     pub async fn audio_config(&self) -> Option<AudioStreamConfig> {
         self.audio_config.read().await.clone()
-    }
-
-    pub async fn set_last_keyframe(&self, frame: Option<VideoAccessUnit>) {
-        let mut guard = self.last_keyframe.write().await;
-        *guard = frame;
-    }
-
-    pub async fn last_keyframe(&self) -> Option<VideoAccessUnit> {
-        self.last_keyframe.read().await.clone()
     }
 }
 
