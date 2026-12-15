@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -28,6 +29,7 @@ pub struct TalkbackSessionDto {
 }
 
 struct ActiveBackchannel {
+    session_id: u64,
     audio_tx: mpsc::Sender<Vec<u8>>,
     stop_tx: watch::Sender<bool>,
     task: tokio::task::JoinHandle<()>,
@@ -43,7 +45,8 @@ impl ActiveBackchannel {
 pub struct BackchannelManager {
     db: Arc<Database>,
     credentials: Arc<dyn CredentialStore>,
-    sessions: Mutex<HashMap<String, ActiveBackchannel>>,
+    sessions: Arc<Mutex<HashMap<String, ActiveBackchannel>>>,
+    next_id: AtomicU64,
 }
 
 impl BackchannelManager {
@@ -51,7 +54,8 @@ impl BackchannelManager {
         Self {
             db,
             credentials,
-            sessions: Mutex::new(HashMap::new()),
+            sessions: Arc::new(Mutex::new(HashMap::new())),
+            next_id: AtomicU64::new(1),
         }
     }
 
@@ -103,35 +107,55 @@ impl BackchannelManager {
                 AppError::Onvif("Camera does not advertise an ONVIF audio backchannel".into())
             })?;
 
-        session
-            .setup(
+        tokio::time::timeout(
+            Duration::from_secs(6),
+            session.setup(
                 stream_id,
                 SetupOptions::default().transport(Transport::Tcp(TcpTransportOptions::default())),
-            )
-            .await
-            .map_err(|e| AppError::Rtsp(format!("Backchannel SETUP failed: {e}")))?;
+            ),
+        )
+        .await
+        .map_err(|_| AppError::Rtsp("Backchannel SETUP timed out".into()))?
+        .map_err(|e| AppError::Rtsp(format!("Backchannel SETUP failed: {e}")))?;
 
-        let session = session
-            .play(PlayOptions::default())
-            .await
-            .map_err(|e| AppError::Rtsp(format!("Backchannel PLAY failed: {e}")))?;
+        let session = tokio::time::timeout(
+            Duration::from_secs(6),
+            session.play(PlayOptions::default()),
+        )
+        .await
+        .map_err(|_| AppError::Rtsp("Backchannel PLAY timed out".into()))?
+        .map_err(|e| AppError::Rtsp(format!("Backchannel PLAY failed: {e}")))?;
 
         let (audio_tx, audio_rx) = mpsc::channel::<Vec<u8>>(32);
         let (stop_tx, stop_rx) = watch::channel(false);
+        let session_id = self.next_id.fetch_add(1, Ordering::Relaxed);
 
         let enc_clone = encoding_name.clone();
-        let task = tokio::spawn(run_backchannel_loop(
-            session,
-            stream_id,
-            enc_clone,
-            clock_rate,
-            audio_rx,
-            stop_rx,
-        ));
+        let sessions_ref = Arc::clone(&self.sessions);
+        let cam_id_clone = camera_id.to_string();
+        let task = tokio::spawn(async move {
+            run_backchannel_loop(
+                session,
+                stream_id,
+                enc_clone,
+                clock_rate,
+                audio_rx,
+                stop_rx,
+            )
+            .await;
+            let mut guard = sessions_ref.lock().await;
+            if guard
+                .get(&cam_id_clone)
+                .is_some_and(|s| s.session_id == session_id)
+            {
+                guard.remove(&cam_id_clone);
+            }
+        });
 
         self.sessions.lock().await.insert(
             camera_id.to_string(),
             ActiveBackchannel {
+                session_id,
                 audio_tx,
                 stop_tx,
                 task,
@@ -158,9 +182,13 @@ impl BackchannelManager {
                 "No active talkback session for camera {camera_id}"
             )));
         };
-        // Drop oldest/excess frame if channel is saturated to keep talkback low-latency.
-        let _ = tx.try_send(pcm_i16_le);
-        Ok(())
+        match tx.try_send(pcm_i16_le) {
+            Ok(()) | Err(mpsc::error::TrySendError::Full(_)) => Ok(()),
+            Err(mpsc::error::TrySendError::Closed(_)) => {
+                self.sessions.lock().await.remove(camera_id);
+                Err(AppError::Rtsp("Talkback session closed".into()))
+            }
+        }
     }
 
     pub async fn stop(&self, camera_id: &str) -> Result<(), AppError> {
@@ -268,12 +296,42 @@ async fn run_backchannel_loop(
 
 #[cfg(test)]
 mod tests {
-    use super::rtp_chunk_bytes_for_20ms;
+    use super::{rtp_chunk_bytes_for_20ms, ActiveBackchannel, BackchannelManager};
+    use crate::error::AppError;
+    use crate::storage::credentials::test_support::MemoryCredentialStore;
+    use crate::storage::Database;
+    use std::sync::Arc;
+    use std::time::Instant;
+    use tokio::sync::{mpsc, watch};
 
     #[test]
     fn computes_20ms_rtp_payload_size_for_g711_and_l16() {
         assert_eq!(rtp_chunk_bytes_for_20ms("PCMU", 8_000), 160);
         assert_eq!(rtp_chunk_bytes_for_20ms("PCMA", 8_000), 160);
         assert_eq!(rtp_chunk_bytes_for_20ms("L16", 16_000), 640);
+    }
+
+    #[tokio::test]
+    async fn send_audio_clears_closed_session_and_returns_error() {
+        let mgr = BackchannelManager::new(
+            Arc::new(Database::open_in_memory().unwrap()),
+            Arc::new(MemoryCredentialStore::default()),
+        );
+        let (audio_tx, audio_rx) = mpsc::channel(4);
+        let (stop_tx, _stop_rx) = watch::channel(false);
+        drop(audio_rx);
+        mgr.sessions.lock().await.insert(
+            "cam-1".into(),
+            ActiveBackchannel {
+                session_id: 1,
+                audio_tx,
+                stop_tx,
+                task: tokio::spawn(async {}),
+            },
+        );
+        let err = mgr.send_audio("cam-1", vec![1, 2, 3, 4]).await.unwrap_err();
+        assert!(matches!(err, AppError::Rtsp(_)));
+        assert!(!mgr.sessions.lock().await.contains_key("cam-1"));
+        let _ = Instant::now();
     }
 }

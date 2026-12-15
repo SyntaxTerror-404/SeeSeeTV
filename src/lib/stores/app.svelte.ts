@@ -1071,7 +1071,12 @@ class AppStore {
         session.sampleRate || 8000,
         (pcmChunk) => {
           if (nonce !== this.talkStartNonce || !this.talkActive) return;
-          void talkbackSendAudio(cam.id, pcmChunk).catch(() => {});
+          void talkbackSendAudio(cam.id, pcmChunk).catch((err) => {
+            if (nonce === this.talkStartNonce && this.talkActive) {
+              this.talkError = err instanceof Error ? err.message : String(err);
+              this.stopTalk();
+            }
+          });
         },
         (level) => {
           if (nonce === this.talkStartNonce && this.talkActive) {

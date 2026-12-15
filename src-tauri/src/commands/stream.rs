@@ -62,10 +62,22 @@ pub async fn talkback_start(
 #[tauri::command]
 pub async fn talkback_send_audio(
     state: State<'_, AppState>,
-    camera_id: String,
-    pcm_i16_le: Vec<u8>,
+    request: tauri::ipc::Request<'_>,
 ) -> Result<(), AppError> {
-    state.backchannel.send_audio(&camera_id, pcm_i16_le).await
+    let camera_id = request
+        .headers()
+        .get("x-camera-id")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| AppError::Validation("Missing x-camera-id header".into()))?;
+    let pcm_i16_le = match request.body() {
+        tauri::ipc::InvokeBody::Raw(bytes) => bytes.clone(),
+        tauri::ipc::InvokeBody::Json(_) => {
+            return Err(AppError::Validation("Expected raw PCM byte payload".into()))
+        }
+    };
+    state.backchannel.send_audio(camera_id, pcm_i16_le).await
 }
 
 #[tauri::command]

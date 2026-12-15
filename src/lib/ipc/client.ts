@@ -51,6 +51,18 @@ export async function invokeCommand<T>(cmd: string, args?: Record<string, unknow
   }
 }
 
+export async function invokeRawCommand<T>(
+  cmd: string,
+  payload: Uint8Array,
+  headers: Record<string, string>
+): Promise<T> {
+  try {
+    return await invoke<T>(cmd, payload, { headers });
+  } catch (err) {
+    throw new IpcError(normalizeIpcError(err));
+  }
+}
+
 export async function listenEvent<T>(
   event: string,
   handler: (payload: T) => void

@@ -1,5 +1,5 @@
 import type { UnlistenFn } from '@tauri-apps/api/event';
-import { invokeCommand, listenEvent } from './client';
+import { invokeCommand, invokeRawCommand, listenEvent } from './client';
 import type {
   CameraStatusEvent,
   HevcUnsupportedEvent,
@@ -36,9 +36,8 @@ export function talkbackStart(cameraId: string): Promise<TalkbackSessionDto> {
 }
 
 export function talkbackSendAudio(cameraId: string, pcmI16Le: Uint8Array): Promise<void> {
-  return invokeCommand<void>('talkback_send_audio', {
-    cameraId,
-    pcmI16Le: Array.from(pcmI16Le)
+  return invokeRawCommand<void>('talkback_send_audio', pcmI16Le, {
+    'x-camera-id': cameraId
   });
 }
 
