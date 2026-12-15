@@ -407,18 +407,16 @@ impl OnvifClientContext {
             .search_xaddr
             .clone()
             .or_else(|| camera.capabilities.replay_xaddr.clone())
-            .or_else(|| camera.xaddr.clone())
             .ok_or_else(|| {
-                AppError::Onvif("Camera does not advertise an ONVIF Profile G Search service".into())
+                AppError::Onvif("Camera does not support ONVIF Profile G playback".into())
             })?;
         let replay_xaddr = camera
             .capabilities
             .replay_xaddr
             .clone()
             .or_else(|| camera.capabilities.search_xaddr.clone())
-            .or_else(|| camera.xaddr.clone())
             .ok_or_else(|| {
-                AppError::Onvif("Camera does not advertise an ONVIF Profile G Replay service".into())
+                AppError::Onvif("Camera does not support ONVIF Profile G playback".into())
             })?;
         let auth = self.resolve_camera_auth_params(&camera).await?;
         Ok(ProfileGTargets {
