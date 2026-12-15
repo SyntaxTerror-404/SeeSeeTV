@@ -1,13 +1,11 @@
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::Command;
-use std::time::Duration;
 
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
 use reqwest::header::{AUTHORIZATION, WWW_AUTHENTICATE};
-use reqwest::redirect::Policy;
-use reqwest::{Client, StatusCode};
+use reqwest::StatusCode;
 use serde::Serialize;
 use tauri::AppHandle;
 use url::Url;
@@ -49,20 +47,25 @@ fn detect_image_ext(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
-fn validate_snapshot_url_for_camera(raw_uri: &str, camera: &CameraRecordDto) -> Result<Url, AppError> {
+pub(crate) fn validate_camera_host_url(
+    raw_uri: &str,
+    camera: &CameraRecordDto,
+    allowed_schemes: &[&str],
+) -> Result<Url, AppError> {
     let clean = strip_url_credentials(raw_uri)?;
     let url = Url::parse(&clean.sanitized)
-        .map_err(|e| AppError::Validation(format!("Invalid snapshot URI: {e}")))?;
+        .map_err(|e| AppError::Validation(format!("Invalid camera URI: {e}")))?;
 
-    if url.scheme() != "http" && url.scheme() != "https" {
-        return Err(AppError::Validation(
-            "Snapshot URI must use HTTP or HTTPS".into(),
-        ));
+    if !allowed_schemes.contains(&url.scheme()) {
+        return Err(AppError::Validation(format!(
+            "Unsupported camera URI scheme '{}'",
+            url.scheme()
+        )));
     }
 
-    let snap_host = url
+    let target_host = url
         .host_str()
-        .ok_or_else(|| AppError::Validation("Snapshot URI missing host".into()))?;
+        .ok_or_else(|| AppError::Validation("Camera URI missing host".into()))?;
 
     let mut allowed_hosts: Vec<String> = Vec::new();
     if !camera.ip.trim().is_empty() {
@@ -76,14 +79,18 @@ fn validate_snapshot_url_for_camera(raw_uri: &str, camera: &CameraRecordDto) -> 
         }
     }
 
-    let snap_lower = snap_host.to_ascii_lowercase();
-    if !allowed_hosts.iter().any(|h| h == &snap_lower) {
+    let host_lower = target_host.to_ascii_lowercase();
+    if !allowed_hosts.iter().any(|h| h == &host_lower) {
         return Err(AppError::Validation(format!(
-            "Snapshot URI host '{snap_host}' does not match configured camera host"
+            "Camera URI host '{target_host}' does not match configured camera host"
         )));
     }
 
     Ok(url)
+}
+
+fn validate_snapshot_url_for_camera(raw_uri: &str, camera: &CameraRecordDto) -> Result<Url, AppError> {
+    validate_camera_host_url(raw_uri, camera, &["http", "https"])
 }
 
 async fn fetch_onvif_snapshot_bytes(
@@ -121,12 +128,7 @@ async fn fetch_onvif_snapshot_bytes(
         .or(clean.password)
         .unwrap_or_default();
 
-    let client = Client::builder()
-        .connect_timeout(Duration::from_secs(5))
-        .timeout(Duration::from_secs(5))
-        .redirect(Policy::none())
-        .build()
-        .map_err(|e| AppError::Network(format!("HTTP client error: {e}")))?;
+    let client = onvif.soap.http_client();
 
     let mut resp = client
         .get(url.clone())
@@ -168,12 +170,19 @@ async fn fetch_onvif_snapshot_bytes(
         )));
     }
 
-    let bytes = resp
-        .bytes()
+    let mut bytes = Vec::new();
+    while let Some(chunk) = resp
+        .chunk()
         .await
-        .map_err(|e| AppError::Network(format!("Failed reading snapshot body: {e}")))?;
+        .map_err(|e| AppError::Network(format!("Failed reading snapshot body: {e}")))?
+    {
+        if bytes.len().saturating_add(chunk.len()) > MAX_SNAPSHOT_BYTES {
+            return Err(AppError::Validation("Snapshot image size out of bounds".into()));
+        }
+        bytes.extend_from_slice(&chunk);
+    }
 
-    if bytes.is_empty() || bytes.len() > MAX_SNAPSHOT_BYTES {
+    if bytes.is_empty() {
         return Err(AppError::Validation("Snapshot image size out of bounds".into()));
     }
     if detect_image_ext(&bytes).is_none() {
@@ -182,7 +191,7 @@ async fn fetch_onvif_snapshot_bytes(
         ));
     }
 
-    Ok(bytes.to_vec())
+    Ok(bytes)
 }
 
 fn decode_data_url_or_base64(raw: &str) -> Result<Vec<u8>, AppError> {
@@ -266,6 +275,11 @@ pub fn read_snapshot_bytes(
 ) -> Result<SnapshotBytesDto, AppError> {
     let snap_root = resolve_output_dir(app, db, "snapshot_dir", "pictures")?;
     let canonical = validate_file_within_roots(PathBuf::from(file_path).as_path(), &[snap_root])?;
+    let meta = std::fs::metadata(&canonical)
+        .map_err(|e| AppError::Storage(format!("Failed inspecting snapshot file: {e}")))?;
+    if meta.len() > MAX_SNAPSHOT_BYTES as u64 {
+        return Err(AppError::Validation("Snapshot exceeds maximum size".into()));
+    }
     let bytes = std::fs::read(&canonical)
         .map_err(|e| AppError::Storage(format!("Failed reading snapshot file: {e}")))?;
     if bytes.len() > MAX_SNAPSHOT_BYTES {

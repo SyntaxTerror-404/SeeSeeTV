@@ -189,6 +189,7 @@ pub fn render_filename_template(
     }
 }
 
+#[cfg(test)]
 pub fn allocate_unique_file(
     canonical_root: &Path,
     camera_name: &str,

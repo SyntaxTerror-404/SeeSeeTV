@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use md5::{Digest, Md5};
+use sha2::Sha256;
 
 static DIGEST_NC: AtomicU32 = AtomicU32::new(1);
 
@@ -14,13 +15,18 @@ pub struct DigestChallenge {
     pub algorithm: Option<String>,
 }
 
-fn md5_hex(input: &str) -> String {
-    let mut hasher = Md5::new();
-    hasher.update(input.as_bytes());
-    let digest = hasher.finalize();
-    let mut out = String::with_capacity(32);
-    for byte in digest {
-        out.push_str(&format!("{byte:02x}"));
+fn hash_hex(use_sha256: bool, input: &str) -> String {
+    let mut out = String::with_capacity(if use_sha256 { 64 } else { 32 });
+    if use_sha256 {
+        let digest = Sha256::digest(input.as_bytes());
+        for byte in digest {
+            out.push_str(&format!("{byte:02x}"));
+        }
+    } else {
+        let digest = Md5::digest(input.as_bytes());
+        for byte in digest {
+            out.push_str(&format!("{byte:02x}"));
+        }
     }
     out
 }
@@ -97,17 +103,22 @@ pub fn build_digest_auth_header_with_cnonce(
     cnonce: &str,
     nc: &str,
 ) -> String {
-    let ha1_raw = format!("{username}:{}:{password}", challenge.realm);
-    let mut ha1 = md5_hex(&ha1_raw);
-    if challenge
+    let alg_lower = challenge
         .algorithm
         .as_deref()
-        .is_some_and(|a| a.eq_ignore_ascii_case("md5-sess"))
-    {
-        ha1 = md5_hex(&format!("{ha1}:{}:{cnonce}", challenge.nonce));
+        .unwrap_or("MD5")
+        .trim()
+        .to_ascii_lowercase();
+    let use_sha256 = alg_lower == "sha-256" || alg_lower == "sha-256-sess";
+    let is_sess = alg_lower.ends_with("-sess");
+
+    let ha1_raw = format!("{username}:{}:{password}", challenge.realm);
+    let mut ha1 = hash_hex(use_sha256, &ha1_raw);
+    if is_sess {
+        ha1 = hash_hex(use_sha256, &format!("{ha1}:{}:{cnonce}", challenge.nonce));
     }
 
-    let ha2 = md5_hex(&format!("{method}:{uri}"));
+    let ha2 = hash_hex(use_sha256, &format!("{method}:{uri}"));
 
     let use_auth_qop = challenge.qop.as_deref().is_some_and(|q| {
         q.split(',')
@@ -115,12 +126,12 @@ pub fn build_digest_auth_header_with_cnonce(
     });
 
     let response = if use_auth_qop {
-        md5_hex(&format!(
-            "{ha1}:{}:{nc}:{cnonce}:auth:{ha2}",
-            challenge.nonce
-        ))
+        hash_hex(
+            use_sha256,
+            &format!("{ha1}:{}:{nc}:{cnonce}:auth:{ha2}", challenge.nonce),
+        )
     } else {
-        md5_hex(&format!("{ha1}:{}:{ha2}", challenge.nonce))
+        hash_hex(use_sha256, &format!("{ha1}:{}:{ha2}", challenge.nonce))
     };
 
     let mut parts = vec![
@@ -140,7 +151,9 @@ pub fn build_digest_auth_header_with_cnonce(
         parts.push(format!("opaque=\"{opaque}\""));
     }
     if let Some(ref alg) = challenge.algorithm {
-        parts.push(format!("algorithm={alg}"));
+        if use_sha256 || alg_lower == "md5" || alg_lower == "md5-sess" {
+            parts.push(format!("algorithm={alg}"));
+        }
     }
 
     format!("Digest {}", parts.join(", "))
@@ -181,5 +194,27 @@ mod tests {
             "00000001",
         );
         assert!(auth.contains(r#"response="6629fae49393a05397450978507c4ef1""#));
+    }
+
+    #[test]
+    fn computes_sha256_digest_response() {
+        let header = r#"Digest realm="Login to Cam", algorithm="SHA-256", qop="auth", nonce="abc123""#;
+        let ch = parse_www_authenticate_digest(header).unwrap();
+        let auth = build_digest_auth_header_with_cnonce(
+            &ch,
+            "DESCRIBE",
+            "rtsp://192.168.1.42/stream",
+            "admin",
+            "secret",
+            "00000001",
+            "00000001",
+        );
+        assert!(auth.contains("algorithm=SHA-256"));
+        let resp = auth
+            .split("response=\"")
+            .nth(1)
+            .and_then(|s| s.split('"').next())
+            .unwrap();
+        assert_eq!(resp.len(), 64);
     }
 }

@@ -236,6 +236,7 @@ impl<W: Write + Seek> Mp4ClipWriter<W> {
         self.bytes_written
     }
 
+    #[cfg(test)]
     pub fn video_sample_count(&self) -> usize {
         self.video_samples.len()
     }

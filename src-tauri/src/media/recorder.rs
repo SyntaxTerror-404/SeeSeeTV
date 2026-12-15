@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::io::BufWriter;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -31,6 +32,7 @@ pub struct RecordingTickEvent {
 }
 
 struct ActiveRecording {
+    rec_id: u64,
     file_path: String,
     started_at: Instant,
     stop_tx: watch::Sender<bool>,
@@ -39,14 +41,18 @@ struct ActiveRecording {
 
 pub struct RecorderManager {
     db: Arc<Database>,
-    active: Mutex<HashMap<String, ActiveRecording>>,
+    active: Arc<Mutex<HashMap<String, ActiveRecording>>>,
+    next_id: AtomicU64,
 }
+
+type TickEmitter = Arc<dyn Fn(RecordingTickEvent) + Send + Sync>;
 
 impl RecorderManager {
     pub fn new(db: Arc<Database>) -> Self {
         Self {
             db,
-            active: Mutex::new(HashMap::new()),
+            active: Arc::new(Mutex::new(HashMap::new())),
+            next_id: AtomicU64::new(1),
         }
     }
 
@@ -60,6 +66,31 @@ impl RecorderManager {
         media: &MediaManager,
         camera_id: &str,
     ) -> Result<RecordingTickEvent, AppError> {
+        let camera = self
+            .db
+            .get_camera(camera_id)?
+            .ok_or_else(|| AppError::NotFound(format!("Camera {camera_id} not found")))?;
+
+        let bus = media.ensure_bus_for_camera(app, camera_id).await?;
+        let root = resolve_output_dir(app, &self.db, "recording_dir", "videos")?;
+        let template = self.db.get_setting("filename_template").ok().flatten();
+        let app_for_emit = app.clone();
+        let emit: TickEmitter = Arc::new(move |ev| {
+            let _ = app_for_emit.emit("recording:tick", ev);
+        });
+        self.start_with_bus(camera_id, &camera.name, root, template, bus, emit)
+            .await
+    }
+
+    async fn start_with_bus(
+        &self,
+        camera_id: &str,
+        camera_name: &str,
+        root: PathBuf,
+        template: Option<String>,
+        bus: Arc<MediaBus>,
+        emit: TickEmitter,
+    ) -> Result<RecordingTickEvent, AppError> {
         {
             let guard = self.active.lock().await;
             if guard.contains_key(camera_id) {
@@ -69,19 +100,12 @@ impl RecorderManager {
             }
         }
 
-        let camera = self
-            .db
-            .get_camera(camera_id)?
-            .ok_or_else(|| AppError::NotFound(format!("Camera {camera_id} not found")))?;
-
-        let bus = media.ensure_bus_for_camera(app, camera_id).await?;
-        let root = resolve_output_dir(app, &self.db, "recording_dir", "videos")?;
-        let template = self.db.get_setting("filename_template").ok().flatten();
         let (path, file) =
-            allocate_unique_file_with_template(&root, &camera.name, "mp4", template.as_deref())?;
+            allocate_unique_file_with_template(&root, camera_name, "mp4", template.as_deref())?;
 
         let file_path_str = path.to_string_lossy().into_owned();
         let (stop_tx, stop_rx) = watch::channel(false);
+        let rec_id = self.next_id.fetch_add(1, Ordering::Relaxed);
 
         let initial_tick = RecordingTickEvent {
             camera_id: camera_id.to_string(),
@@ -90,23 +114,35 @@ impl RecorderManager {
             bytes_written: 0,
             file_path: file_path_str.clone(),
         };
-        let _ = app.emit("recording:tick", initial_tick.clone());
+        emit(initial_tick.clone());
 
-        let app_clone = app.clone();
+        let active_map = Arc::clone(&self.active);
         let cam_id_clone = camera_id.to_string();
-        let path_clone = path.clone();
-        let task = tokio::spawn(run_recording_loop(
-            app_clone,
-            cam_id_clone,
-            path_clone,
-            file,
-            bus,
-            stop_rx,
-        ));
+        let cam_name_clone = camera_name.to_string();
+        let task = tokio::spawn(async move {
+            let res = run_recording_loop(
+                emit,
+                cam_id_clone.clone(),
+                cam_name_clone,
+                root,
+                template,
+                path,
+                file,
+                bus,
+                stop_rx,
+            )
+            .await;
+            let mut guard = active_map.lock().await;
+            if guard.get(&cam_id_clone).is_some_and(|r| r.rec_id == rec_id) {
+                guard.remove(&cam_id_clone);
+            }
+            res
+        });
 
         self.active.lock().await.insert(
             camera_id.to_string(),
             ActiveRecording {
+                rec_id,
                 file_path: file_path_str,
                 started_at: Instant::now(),
                 stop_tx,
@@ -158,10 +194,22 @@ impl RecorderManager {
     }
 }
 
+fn finalize_writer(w: Mp4ClipWriter<BufWriter<File>>) -> Result<u64, AppError> {
+    let (final_bytes, buf_writer) = w.finalize()?;
+    if let Ok(raw_file) = buf_writer.into_inner() {
+        let _ = raw_file.sync_data();
+    }
+    Ok(final_bytes)
+}
+
+#[allow(clippy::too_many_arguments)]
 async fn run_recording_loop(
-    app: AppHandle,
+    emit: TickEmitter,
     camera_id: String,
-    path: PathBuf,
+    camera_name: String,
+    root: PathBuf,
+    template: Option<String>,
+    mut path: PathBuf,
     file: File,
     bus: Arc<MediaBus>,
     mut stop_rx: watch::Receiver<bool>,
@@ -172,6 +220,7 @@ async fn run_recording_loop(
     tick_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
     let mut writer: Option<Mp4ClipWriter<BufWriter<File>>> = None;
+    let mut active_dims: Option<(u32, u32)> = None;
     let mut file_opt = Some(file);
     let mut mux_error: Option<AppError> = None;
 
@@ -184,7 +233,7 @@ async fn run_recording_loop(
             }
             _ = tick_interval.tick() => {
                 let bytes_written = writer.as_ref().map_or(0, |w| w.bytes_written());
-                let _ = app.emit("recording:tick", RecordingTickEvent {
+                emit(RecordingTickEvent {
                     camera_id: camera_id.clone(),
                     active: true,
                     elapsed_secs: started_at.elapsed().as_secs(),
@@ -203,6 +252,43 @@ async fn run_recording_loop(
                                 break;
                             }
                             continue;
+                        }
+
+                        // Rotate to a new MP4 file if stream resolution changes mid-recording (e.g. HD <-> SD switch).
+                        if writer.is_some()
+                            && au.width > 0
+                            && au.height > 0
+                            && active_dims.is_some_and(|d| d != (au.width, au.height))
+                        {
+                            if let Some(prev_writer) = writer.take() {
+                                if let Err(e) = finalize_writer(prev_writer) {
+                                    mux_error = Some(e);
+                                    break;
+                                }
+                            }
+                            active_dims = None;
+                            match allocate_unique_file_with_template(
+                                &root,
+                                &camera_name,
+                                "mp4",
+                                template.as_deref(),
+                            ) {
+                                Ok((next_path, next_file)) => {
+                                    path = next_path;
+                                    file_opt = Some(next_file);
+                                    emit(RecordingTickEvent {
+                                        camera_id: camera_id.clone(),
+                                        active: true,
+                                        elapsed_secs: started_at.elapsed().as_secs(),
+                                        bytes_written: 0,
+                                        file_path: path.to_string_lossy().into_owned(),
+                                    });
+                                }
+                                Err(e) => {
+                                    mux_error = Some(e);
+                                    break;
+                                }
+                            }
                         }
 
                         if writer.is_none() {
@@ -256,7 +342,10 @@ async fn run_recording_loop(
                                 },
                                 a_cfg,
                             ) {
-                                Ok(w) => writer = Some(w),
+                                Ok(w) => {
+                                    writer = Some(w);
+                                    active_dims = Some((width, height));
+                                }
                                 Err(e) => {
                                     mux_error = Some(e);
                                     break;
@@ -291,10 +380,7 @@ async fn run_recording_loop(
 
     let elapsed_secs = started_at.elapsed().as_secs();
     let final_event = if let Some(w) = writer {
-        let (final_bytes, buf_writer) = w.finalize()?;
-        if let Ok(raw_file) = buf_writer.into_inner() {
-            let _ = raw_file.sync_data();
-        }
+        let final_bytes = finalize_writer(w)?;
         RecordingTickEvent {
             camera_id: camera_id.clone(),
             active: false,
@@ -314,9 +400,125 @@ async fn run_recording_loop(
         }
     };
 
-    let _ = app.emit("recording:tick", final_event.clone());
+    emit(final_event.clone());
     if let Some(err) = mux_error {
         return Err(err);
     }
     Ok(final_event)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+
+    use bytes::Bytes;
+
+    use super::{RecorderManager, RecordingTickEvent, TickEmitter};
+    use crate::error::AppError;
+    use crate::media::bus::{MediaBus, MediaFrame, VideoAccessUnit, VideoCodec};
+    use crate::storage::Database;
+
+    fn collect_emitter() -> (Arc<Mutex<Vec<RecordingTickEvent>>>, TickEmitter) {
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let clone = Arc::clone(&events);
+        let cb: TickEmitter = Arc::new(move |ev| {
+            clone.lock().unwrap().push(ev);
+        });
+        (events, cb)
+    }
+
+    fn keyframe_1080p() -> Bytes {
+        Bytes::from_static(&[
+            0, 0, 0, 1, 0x67, 0x4D, 0x40, 0x1F, 0, 0, 0, 1, 0x68, 0xEE, 0x3C, 0x80, 0, 0, 0, 1,
+            0x65, 0x88, 0x84,
+        ])
+    }
+
+    #[tokio::test]
+    async fn h265_error_removes_active_entry_and_deletes_empty_file() {
+        let dir = std::env::temp_dir().join(format!("seeseetv-rec-err-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = Arc::new(Database::open_in_memory().unwrap());
+        let recorder = RecorderManager::new(db);
+        let bus = Arc::new(MediaBus::new());
+        let (events, emit) = collect_emitter();
+
+        let initial = recorder
+            .start_with_bus("cam-1", "Porch", dir.clone(), None, Arc::clone(&bus), emit)
+            .await
+            .unwrap();
+        assert!(recorder.is_recording("cam-1").await);
+
+        tokio::task::yield_now().await;
+        bus.publish(MediaFrame::Video(VideoAccessUnit {
+            data: Bytes::from_static(&[0, 0, 0, 1, 0x26, 0x01]),
+            timestamp_90khz: 90_000,
+            is_keyframe: true,
+            codec: VideoCodec::H265,
+            width: 1920,
+            height: 1080,
+        }));
+
+        // Wait until cleanup clears active state
+        for _ in 0..50 {
+            if !recorder.is_recording("cam-1").await {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        assert!(!recorder.is_recording("cam-1").await);
+        assert!(!std::path::Path::new(&initial.file_path).exists());
+        assert!(matches!(
+            recorder.stop("cam-1").await,
+            Err(AppError::NotFound(_))
+        ));
+        assert!(!events.lock().unwrap().last().unwrap().active);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn resolution_change_rotates_to_second_valid_mp4() {
+        let dir = std::env::temp_dir().join(format!("seeseetv-rec-rot-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = Arc::new(Database::open_in_memory().unwrap());
+        let recorder = RecorderManager::new(db);
+        let bus = Arc::new(MediaBus::new());
+        let (_events, emit) = collect_emitter();
+
+        let first = recorder
+            .start_with_bus("cam-1", "Porch", dir.clone(), None, Arc::clone(&bus), emit)
+            .await
+            .unwrap();
+        tokio::task::yield_now().await;
+
+        bus.publish(MediaFrame::Video(VideoAccessUnit {
+            data: keyframe_1080p(),
+            timestamp_90khz: 90_000,
+            is_keyframe: true,
+            codec: VideoCodec::H264,
+            width: 1920,
+            height: 1080,
+        }));
+        bus.publish(MediaFrame::Video(VideoAccessUnit {
+            data: keyframe_1080p(),
+            timestamp_90khz: 93_000,
+            is_keyframe: true,
+            codec: VideoCodec::H264,
+            width: 640,
+            height: 360,
+        }));
+
+        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+        let final_tick = recorder.stop("cam-1").await.unwrap();
+
+        assert_ne!(first.file_path, final_tick.file_path);
+        assert!(final_tick.bytes_written > 0);
+        let first_bytes = std::fs::read(&first.file_path).unwrap();
+        assert!(first_bytes.windows(4).any(|w| w == b"moov"));
+        let second_bytes = std::fs::read(&final_tick.file_path).unwrap();
+        assert!(second_bytes.windows(4).any(|w| w == b"moov"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
