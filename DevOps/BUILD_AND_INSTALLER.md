@@ -46,7 +46,7 @@ npm run tauri build
 
 ### Outputs
 
-- **Executable:** `src-tauri\target\release\seeseetv.exe`
+- **Executable:** `src-tauri\target\release\SeeSeeTV.exe`
 - **NSIS Installer:** `src-tauri\target\release\bundle\nsis\SeeSeeTV_<version>_x64-setup.exe`
 
 *(Version is read from `src-tauri/tauri.conf.json`, currently `0.1.0` -> `SeeSeeTV_0.1.0_x64-setup.exe`.)*

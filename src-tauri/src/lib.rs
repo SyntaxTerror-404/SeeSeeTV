@@ -13,7 +13,9 @@ use tauri::{Manager, RunEvent, WindowEvent};
 use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 
 use desktop::tray::{handle_close_requested, setup_tray};
-use desktop::windows_frame::{harden_webview, install_windows_frame, sync_window_theme};
+use desktop::windows_frame::{
+    harden_webview, install_windows_frame, set_app_user_model_id, sync_window_theme,
+};
 use state::AppState;
 use storage::{Database, KeyringCredentialStore};
 
@@ -23,6 +25,8 @@ const WINDOW_STATE_FLAGS: StateFlags = StateFlags::from_bits_truncate(
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    set_app_user_model_id();
+
     let app = tauri::Builder::default()
         .plugin(
             tauri_plugin_window_state::Builder::default()

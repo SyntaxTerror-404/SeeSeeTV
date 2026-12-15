@@ -472,6 +472,15 @@ mod win32 {
     }
 }
 
+pub fn set_app_user_model_id() {
+    #[cfg(target_os = "windows")]
+    unsafe {
+        let _ = windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID(
+            windows_core::w!("com.seeseetv.app"),
+        );
+    }
+}
+
 pub fn install_windows_frame(window: &WebviewWindow, hit_state: Arc<FrameHitState>) {
     #[cfg(target_os = "windows")]
     win32::install_windows_frame(window, hit_state);
