@@ -143,7 +143,12 @@ pub async fn delete_camera(
     state: State<'_, AppState>,
     id: String,
 ) -> Result<(), AppError> {
+    let _ = state.recorder.stop(&id).await;
+    let _ = state.replay.stop(&id).await;
+    let _ = state.backchannel.stop(&id).await;
+    state.ptz.stop_camera(&id).await;
     let _ = state.media.stop_stream(&app, &id).await;
+    state.onvif.evict_camera_cache(&id).await;
     delete_camera_with_stores(&state.db, state.credentials.as_ref(), &id)
 }
 

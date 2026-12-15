@@ -568,6 +568,29 @@ impl PtzController {
         Ok(())
     }
 
+    pub async fn stop_camera(&self, camera_id: &str) {
+        let was_moving = {
+            let mut guard = self.states.lock().await;
+            if let Some(mut state) = guard.remove(camera_id) {
+                if let Some(tx) = state.tour_stop_tx.take() {
+                    let _ = tx.send(true);
+                }
+                if let Some(task) = state.tour_task.take() {
+                    task.abort();
+                }
+                if let Some(deadman) = state.deadman_task.take() {
+                    deadman.abort();
+                }
+                state.moving
+            } else {
+                false
+            }
+        };
+        if was_moving {
+            let _ = self.transport.stop(camera_id).await;
+        }
+    }
+
     pub async fn shutdown_all(&self) {
         let moving_cameras: Vec<String> = {
             let mut guard = self.states.lock().await;
@@ -952,5 +975,33 @@ mod tests {
             .calls()
             .iter()
             .any(|c| matches!(c, MockCall::GotoPreset(_, tok) if tok == "tok_b2")));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn stop_camera_cleans_up_single_camera_without_affecting_others() {
+        let transport = Arc::new(MockPtzTransport::new());
+        let controller = PtzController::new(Arc::clone(&transport) as Arc<dyn PtzTransport>);
+        let (_events, cb) = event_collector();
+
+        controller
+            .move_continuous("cam-1", 0.4, 0.0, 0.0, Arc::clone(&cb))
+            .await
+            .unwrap();
+        controller
+            .move_continuous("cam-2", -0.4, 0.0, 0.0, cb)
+            .await
+            .unwrap();
+
+        controller.stop_camera("cam-1").await;
+        assert!(transport
+            .calls()
+            .iter()
+            .any(|c| matches!(c, MockCall::Stop(id) if id == "cam-1")));
+        assert!(!transport
+            .calls()
+            .iter()
+            .any(|c| matches!(c, MockCall::Stop(id) if id == "cam-2")));
+        assert!(!controller.states.lock().await.contains_key("cam-1"));
+        assert!(controller.states.lock().await.contains_key("cam-2"));
     }
 }

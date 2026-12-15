@@ -202,6 +202,11 @@ pub async fn updater_install(
         .map_err(|e| AppError::Network(format!("Update check failed: {e}")))?
         .ok_or_else(|| AppError::NotFound("No update available".into()))?;
 
+    let bytes = update
+        .download(|_, _| {}, || {})
+        .await
+        .map_err(|e| AppError::Network(format!("Update download failed: {e}")))?;
+
     state.recorder.finalize_all().await;
     state.replay.shutdown_all().await;
     state.backchannel.shutdown_all().await;
@@ -216,10 +221,10 @@ pub async fn updater_install(
             .restore_if_active(&win, &state.desktop.hit_state);
     }
 
-    update
-        .download_and_install(|_, _| {}, || {})
-        .await
-        .map_err(|e| AppError::Network(format!("Update install failed: {e}")))?;
+    if let Err(err) = update.install(bytes) {
+        state.desktop.quitting.store(false, Ordering::SeqCst);
+        return Err(AppError::Internal(format!("Update install failed: {err}")));
+    }
 
     app.restart();
 }
