@@ -87,7 +87,7 @@
         <VideoTile camera={app.activeCamera} {nowText} />
       {/if}
 
-      <div class="pointer-events-none absolute top-3 left-3 flex items-center gap-2">
+      <div class="pointer-events-none absolute top-3 right-3 flex items-center gap-2">
         <span
           class="tabular inline-flex items-center gap-2 rounded-[var(--r-ctrl)] border border-white/15 bg-black/75 px-2.5 py-1 text-[11px] text-white backdrop-blur-md"
         >

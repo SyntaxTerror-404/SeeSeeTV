@@ -383,84 +383,84 @@
 
   {#if !hideOsd}
     <div class="pointer-events-none absolute top-3 right-3 left-3 flex items-center justify-between gap-2">
+      <div class="pointer-events-auto flex shrink-0 items-center gap-1">
+        {#if digitalZoom > 1}
+          <button
+            type="button"
+            onclick={(e) => {
+              e.stopPropagation();
+              resetDigitalZoom();
+            }}
+            aria-label="Reset zoom"
+            title="Reset digital zoom"
+            class="tabular inline-flex items-center rounded-[var(--r-ctrl)] border border-white/20 bg-black/80 px-2 py-1 text-[11px] font-medium text-white backdrop-blur-md transition-colors duration-150 hover:bg-white hover:text-black"
+          >
+            {digitalZoom.toFixed(1)}×
+          </button>
+        {/if}
+
+        {#if app.layout !== '1x1'}
+          <button
+            type="button"
+            onclick={(e) => {
+              e.stopPropagation();
+              app.toggleQuality(camera.id);
+            }}
+            aria-label="Toggle stream quality for {camera.name}"
+            class="tabular inline-flex items-center rounded-[var(--r-ctrl)] border border-white/20 bg-black/80 px-1.5 py-1 text-[11px] font-medium text-white backdrop-blur-md transition-colors duration-150 hover:bg-white hover:text-black"
+          >
+            {camera.quality}
+          </button>
+        {/if}
+
+        {#if app.talkActive && app.talkCameraId === camera.id}
+          <span
+            class="tabular pointer-events-none inline-flex items-center gap-1.5 rounded-[var(--r-ctrl)] bg-[var(--status-rec)] px-2.5 py-1 text-[11px] font-medium text-white"
+          >
+            <span class="h-[7px] w-[7px] rounded-full bg-white"></span>
+            <span>LIVE</span>
+          </span>
+        {/if}
+
+        {#if app.isCameraRecording(camera.id)}
+          <span
+            class="tabular pointer-events-none inline-flex items-center gap-1.5 rounded-[var(--r-ctrl)] bg-[var(--status-rec)] px-2.5 py-1 text-[11px] font-medium text-white"
+          >
+            <span class="h-[7px] w-[7px] rounded-full bg-white"></span>
+            <span>REC {formatDuration(app.getCameraRecordingSeconds(camera.id))}</span>
+          </span>
+        {/if}
+      </div>
+
       <span
         class="tabular inline-flex min-w-0 max-w-[calc(100%-84px)] overflow-hidden items-center gap-2 rounded-[var(--r-ctrl)] border border-white/15 bg-black/75 px-2.5 py-1 text-[11px] text-white backdrop-blur-md"
       >
-      <span
-        class="h-[7px] w-[7px] shrink-0 rounded-full"
-        style:background={camera.status === 'live'
-          ? 'var(--status-live)'
-          : camera.status === 'connecting' || camera.status === 'reconnecting'
-            ? 'var(--status-warn)'
-            : 'var(--status-offline)'}
-      ></span>
-      <span class="min-w-0 truncate" title={camera.name}>
-        {camera.name}{camera.status === 'connecting'
-          ? ' · Connecting'
-          : camera.status === 'reconnecting'
-            ? ' · Reconnecting'
-            : ''}
-      </span>
-      {#if !compact}
-        {#if runningInTauri && camera.status === 'live'}
-          <span class="shrink-0 opacity-80">
-            {camera.resolution} · {Math.round(camera.fps ?? 0)}fps · {camera.bitrateKbps ?? 0} kbps
-          </span>
-        {:else if !runningInTauri}
-          <span class="shrink-0 opacity-80">{nowText}</span>
+        <span
+          class="h-[7px] w-[7px] shrink-0 rounded-full"
+          style:background={camera.status === 'live'
+            ? 'var(--status-live)'
+            : camera.status === 'connecting' || camera.status === 'reconnecting'
+              ? 'var(--status-warn)'
+              : 'var(--status-offline)'}
+        ></span>
+        <span class="min-w-0 truncate" title={camera.name}>
+          {camera.name}{camera.status === 'connecting'
+            ? ' · Connecting'
+            : camera.status === 'reconnecting'
+              ? ' · Reconnecting'
+              : ''}
+        </span>
+        {#if !compact}
+          {#if runningInTauri && camera.status === 'live'}
+            <span class="shrink-0 opacity-80">
+              {camera.resolution} · {Math.round(camera.fps ?? 0)}fps · {camera.bitrateKbps ?? 0} kbps
+            </span>
+          {:else if !runningInTauri}
+            <span class="shrink-0 opacity-80">{nowText}</span>
+          {/if}
         {/if}
-      {/if}
-    </span>
-
-    <div class="pointer-events-auto flex shrink-0 items-center gap-1">
-      {#if digitalZoom > 1}
-        <button
-          type="button"
-          onclick={(e) => {
-            e.stopPropagation();
-            resetDigitalZoom();
-          }}
-          aria-label="Reset zoom"
-          title="Reset digital zoom"
-          class="tabular inline-flex items-center rounded-[var(--r-ctrl)] border border-white/20 bg-black/80 px-2 py-1 text-[11px] font-medium text-white backdrop-blur-md transition-colors duration-150 hover:bg-white hover:text-black"
-        >
-          {digitalZoom.toFixed(1)}×
-        </button>
-      {/if}
-
-      {#if app.layout !== '1x1'}
-        <button
-          type="button"
-          onclick={(e) => {
-            e.stopPropagation();
-            app.toggleQuality(camera.id);
-          }}
-          aria-label="Toggle stream quality for {camera.name}"
-          class="tabular inline-flex items-center rounded-[var(--r-ctrl)] border border-white/20 bg-black/80 px-1.5 py-1 text-[11px] font-medium text-white backdrop-blur-md transition-colors duration-150 hover:bg-white hover:text-black"
-        >
-          {camera.quality}
-        </button>
-      {/if}
-
-      {#if app.talkActive && app.talkCameraId === camera.id}
-        <span
-          class="tabular pointer-events-none inline-flex items-center gap-1.5 rounded-[var(--r-ctrl)] bg-[var(--status-rec)] px-2.5 py-1 text-[11px] font-medium text-white"
-        >
-          <span class="h-[7px] w-[7px] rounded-full bg-white"></span>
-          <span>LIVE</span>
-        </span>
-      {/if}
-
-      {#if app.isCameraRecording(camera.id)}
-        <span
-          class="tabular pointer-events-none inline-flex items-center gap-1.5 rounded-[var(--r-ctrl)] bg-[var(--status-rec)] px-2.5 py-1 text-[11px] font-medium text-white"
-        >
-          <span class="h-[7px] w-[7px] rounded-full bg-white"></span>
-          <span>REC {formatDuration(app.getCameraRecordingSeconds(camera.id))}</span>
-        </span>
-      {/if}
+      </span>
     </div>
-  </div>
   {/if}
 
   {#if hevcAlert}
