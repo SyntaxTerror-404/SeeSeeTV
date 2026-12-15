@@ -141,3 +141,6 @@
 - 24/7 local continuous NVR ring-buffer recording and disk-retention pruning.
 - Multi-window independent camera popouts across multiple monitors.
 - macOS (`.dmg`) and Linux (`.AppImage` / `.deb`) release pipelines.
+
+
+MOVE TO NATIVE RUST UI FRAMEWORK
