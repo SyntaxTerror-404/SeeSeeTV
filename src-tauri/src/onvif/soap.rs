@@ -101,14 +101,24 @@ pub fn validate_soap_response(xml: &str, status: StatusCode) -> Result<(), AppEr
         .map_err(|e| AppError::Onvif(format!("Invalid SOAP XML response: {e}")))?;
 
     if let Some(fault) = find_descendant(doc.root_element(), "Fault") {
-        let reason = child_text_recursive(fault, "Text")
-            .or_else(|| child_text_recursive(fault, "faultstring"))
-            .unwrap_or("SOAP fault");
         let code_text = find_all(fault, "Value")
             .into_iter()
             .filter_map(|n| n.text())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
             .collect::<Vec<_>>()
             .join(" ");
+        let reason_text = find_all(fault, "Text")
+            .into_iter()
+            .chain(find_all(fault, "faultstring"))
+            .filter_map(|n| n.text())
+            .map(str::trim)
+            .find(|s| !s.is_empty());
+        let reason = match reason_text {
+            Some(r) => r.to_string(),
+            None if !code_text.is_empty() => format!("SOAP fault ({code_text})"),
+            None => "SOAP fault".to_string(),
+        };
         let combined = format!("{code_text} {reason}");
         let lower = combined.to_ascii_lowercase();
         if lower.contains("notauthorized")
@@ -116,9 +126,9 @@ pub fn validate_soap_response(xml: &str, status: StatusCode) -> Result<(), AppEr
             || lower.contains("unauthorized")
             || lower.contains("sender:security")
         {
-            return Err(AppError::Auth(reason.to_string()));
+            return Err(AppError::Auth(reason));
         }
-        return Err(AppError::Onvif(reason.to_string()));
+        return Err(AppError::Onvif(reason));
     }
 
     if !status.is_success() {
@@ -193,6 +203,27 @@ mod tests {
 
         let err = validate_soap_response(fault, StatusCode::BAD_REQUEST).unwrap_err();
         assert_eq!(err, AppError::Auth("Sender not authorized".into()));
+    }
+
+    #[test]
+    fn includes_fault_codes_when_reason_text_is_empty() {
+        let fault = r#"<?xml version="1.0" encoding="utf-8"?>
+        <s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope">
+          <s:Body>
+            <s:Fault>
+              <s:Code><s:Value>s:Receiver</s:Value>
+                <s:Subcode><s:Value>ter:ActionNotSupported</s:Value></s:Subcode>
+              </s:Code>
+              <s:Reason><s:Text xml:lang="en"> </s:Text></s:Reason>
+            </s:Fault>
+          </s:Body>
+        </s:Envelope>"#;
+
+        let err = validate_soap_response(fault, StatusCode::BAD_REQUEST).unwrap_err();
+        assert_eq!(
+            err,
+            AppError::Onvif("SOAP fault (s:Receiver ter:ActionNotSupported)".into())
+        );
     }
 
     #[test]
