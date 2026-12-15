@@ -65,8 +65,12 @@
   }
 
   $effect(() => {
-    if (app.addCameraOpen && runningInTauri) {
-      void scanNetwork();
+    if (app.addCameraOpen) {
+      if (runningInTauri) {
+        void scanNetwork();
+      }
+    } else {
+      resetForm();
     }
   });
 
@@ -94,12 +98,15 @@
         transport
       });
 
+      const rtspToSave =
+        isDirectRtsp && !username.trim() && !password ? trimmedTarget : probed.rtspUrl;
+
       await app.saveRealCamera({
         name: name.trim() || probed.name,
         ip: probed.ip,
         onvifPort: probed.onvifPort,
         xaddr: probed.xaddr,
-        rtspUrl: probed.rtspUrl,
+        rtspUrl: rtspToSave,
         username: username.trim(),
         password: password || undefined,
         transport,

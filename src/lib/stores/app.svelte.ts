@@ -70,6 +70,7 @@ import {
   type Keybindings,
   type ShortcutAction
 } from '../keybindings';
+import { isoToLocalDatePct, pctToLocalIso, pctToTimecode, todayLocalIso } from '../playbackTime';
 import { probeHevcSupport } from '../media/hevcProbe';
 import { listAudioInputs, MicCapture, type AudioInputDevice } from '../media/microphone';
 import type {
@@ -193,12 +194,6 @@ export const MOCK_DISCOVERED: DiscoveredDevice[] = [
   { id: 'disc-2', name: 'Nursery', ip: '192.168.1.51', model: 'TP-Link Tapo C225' }
 ];
 
-function todayLocalIso(): string {
-  const d = new Date();
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-}
-
 export const MOCK_SEGMENTS: RecordingSegment[] = [
   { startPct: 6, widthPct: 18, kind: 'continuous' },
   { startPct: 31, widthPct: 14, kind: 'motion' },
@@ -303,7 +298,6 @@ class AppStore {
   talkActive = $state<boolean>(false);
   talkMode = $state<'off' | 'ptt' | 'toggle'>('off');
   talkCameraId = $state<string | null>(null);
-  talkLevel = $state<number>(0);
   talkError = $state<string | null>(null);
   micDeviceId = $state<string>('');
   micDevices = $state<AudioInputDevice[]>([]);
@@ -400,6 +394,16 @@ class AppStore {
     return this.recordingByCamera[cameraId]?.elapsedSecs ?? 0;
   }
 
+  get activeCameraRecording(): boolean {
+    const activeId = this.activeCamera?.id;
+    return activeId ? this.isCameraRecording(activeId) : false;
+  }
+
+  get activeCameraRecordingSeconds(): number {
+    const activeId = this.activeCamera?.id;
+    return activeId ? this.getCameraRecordingSeconds(activeId) : 0;
+  }
+
   get recording(): boolean {
     if (!this.runningInTauri) return this.mockRecording;
     const activeId = this.activeCamera?.id;
@@ -432,12 +436,7 @@ class AppStore {
   }
 
   get playbackTimecode(): string {
-    const totalSeconds = Math.round((this.playbackPct / 100) * 86_400);
-    const clamped = Math.max(0, Math.min(86_399, totalSeconds));
-    const hh = String(Math.floor(clamped / 3600)).padStart(2, '0');
-    const mm = String(Math.floor((clamped % 3600) / 60)).padStart(2, '0');
-    const ss = String(clamped % 60).padStart(2, '0');
-    return `${hh}:${mm}:${ss}`;
+    return pctToTimecode(this.playbackPct);
   }
 
   get visibleCameras(): Camera[] {
@@ -839,6 +838,9 @@ class AppStore {
     if (this.talkActive && this.talkCameraId === id) {
       this.stopTalk();
     }
+    if (this.playbackCameraId === id) {
+      this.stopPlaybackSession();
+    }
     this.clearImagingDebounce(id);
     this.clearMockPatrol(id);
     if (this.movingCameraId === id) {
@@ -1053,7 +1055,6 @@ class AppStore {
     this.talkActive = true;
     this.talkMode = mode;
     this.talkCameraId = cam.id;
-    this.talkLevel = 0;
 
     if (!this.runningInTauri) {
       return;
@@ -1077,11 +1078,6 @@ class AppStore {
               this.stopTalk();
             }
           });
-        },
-        (level) => {
-          if (nonce === this.talkStartNonce && this.talkActive) {
-            this.talkLevel = level;
-          }
         }
       );
 
@@ -1103,7 +1099,6 @@ class AppStore {
     this.talkActive = false;
     this.talkMode = 'off';
     this.talkCameraId = null;
-    this.talkLevel = 0;
     this.micCapture.stop();
     if (this.runningInTauri && prevCamId) {
       void talkbackStop(prevCamId).catch(() => {});
@@ -1115,14 +1110,6 @@ class AppStore {
       this.stopTalk();
     } else {
       void this.startTalk('toggle');
-    }
-  }
-
-  setTalk(active: boolean) {
-    if (active) {
-      void this.startTalk('ptt');
-    } else {
-      this.stopTalk();
     }
   }
 
@@ -1423,9 +1410,9 @@ class AppStore {
     this.ptzKeepaliveTimer = setInterval(sendMove, 1200);
   }
 
-  stopPtz() {
+  stopPtz(fallbackToActive = true) {
     this.clearPtzKeepalive();
-    const targetId = this.movingCameraId ?? this.activeCamera?.id ?? null;
+    const targetId = this.movingCameraId ?? (fallbackToActive ? this.activeCamera?.id ?? null : null);
     this.movingCameraId = null;
     if (!targetId) return;
     if (!this.runningInTauri) return;
@@ -1859,22 +1846,6 @@ class AppStore {
     }
   }
 
-  private pctToUtcIso(dateIso: string, pct: number): string {
-    const [y, m, d] = dateIso.split('-').map(Number);
-    const baseMs = Date.UTC(y || 2026, (m || 1) - 1, d || 1, 0, 0, 0);
-    const offsetMs = Math.round((Math.max(0, Math.min(100, pct)) / 100) * 86_400_000);
-    return new Date(baseMs + offsetMs).toISOString();
-  }
-
-  private isoToDatePct(dateIso: string, iso: string): number | null {
-    const [y, m, d] = dateIso.split('-').map(Number);
-    const baseMs = Date.UTC(y || 2026, (m || 1) - 1, d || 1, 0, 0, 0);
-    const ts = Date.parse(iso);
-    if (Number.isNaN(ts)) return null;
-    const pct = ((ts - baseMs) / 86_400_000) * 100;
-    return Math.max(0, Math.min(100, pct));
-  }
-
   private pickSegmentForPct(pct: number): RecordingSegment | null {
     if (this.playbackSegments.length === 0) return null;
     const inside = this.playbackSegments.find(
@@ -1914,7 +1885,11 @@ class AppStore {
     this.playbackLoading = true;
     this.playbackError = null;
     try {
-      const resp = await replayListSegments(cam.id, this.playbackDate);
+      const resp = await replayListSegments(
+        cam.id,
+        this.playbackDate,
+        new Date().getTimezoneOffset()
+      );
       if (this.activeCamera?.id !== cam.id || this.mode !== 'playback') return;
       this.playbackSegments = resp.segments;
       if (resp.segments.length > 0) {
@@ -1940,7 +1915,7 @@ class AppStore {
       segment.startPct,
       Math.min(segment.startPct + segment.widthPct, targetPct)
     );
-    const startIso = this.pctToUtcIso(this.playbackDate, clampedPct);
+    const startIso = pctToLocalIso(this.playbackDate, clampedPct);
     this.playbackError = null;
 
     try {
@@ -1973,7 +1948,7 @@ class AppStore {
 
   updatePlaybackTimeFromStream(currentIso: string) {
     if (this.playbackScrubbing) return;
-    const pct = this.isoToDatePct(this.playbackDate, currentIso);
+    const pct = isoToLocalDatePct(this.playbackDate, currentIso);
     if (pct !== null) {
       this.playbackPct = pct;
     }
@@ -1993,10 +1968,6 @@ class AppStore {
 
   stepPlaybackSeconds(deltaSeconds: number) {
     const deltaPct = (deltaSeconds / 86_400) * 100;
-    this.scrubTimeline(this.playbackPct + deltaPct, true);
-  }
-
-  stepPlayback(deltaPct: number) {
     this.scrubTimeline(this.playbackPct + deltaPct, true);
   }
 

@@ -3,11 +3,13 @@ import type { ReplaySegmentsResponseDto, ReplaySessionDto } from './types';
 
 export function replayListSegments(
   cameraId: string,
-  dateIso: string
+  dateIso: string,
+  tzOffsetMins?: number
 ): Promise<ReplaySegmentsResponseDto> {
   return invokeCommand<ReplaySegmentsResponseDto>('replay_list_segments', {
     cameraId,
-    dateIso
+    dateIso,
+    tzOffsetMins
   });
 }
 

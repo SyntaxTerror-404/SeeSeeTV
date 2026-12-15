@@ -20,10 +20,30 @@
   const METER_SEGMENTS = 16;
   let micLevel = $state(0);
   let capturingAction = $state<ShortcutAction | null>(null);
+  let pathError = $state<string | null>(null);
   const monitor = new MicLevelMonitor();
+
+  function isValidAbsoluteOrEmpty(path: string): boolean {
+    const trimmed = path.trim();
+    return trimmed === '' || /^([A-Za-z]:[\\/]|\\\\|\/)/.test(trimmed);
+  }
+
+  function updateStorageDir(kind: 'snapshot' | 'recording', raw: string) {
+    if (!isValidAbsoluteOrEmpty(raw)) {
+      pathError = 'Storage path must be an absolute path (e.g. C:\\Captures)';
+      return;
+    }
+    pathError = null;
+    if (kind === 'snapshot') {
+      app.setSnapshotDir(raw);
+    } else {
+      app.setRecordingDir(raw);
+    }
+  }
 
   function closeSettings() {
     capturingAction = null;
+    pathError = null;
     app.settingsOpen = false;
   }
 
@@ -251,8 +271,8 @@
           <input
             type="text"
             value={app.snapshotDir}
-            placeholder="Pictures/SeeSeeTV"
-            onchange={(e) => app.setSnapshotDir((e.currentTarget as HTMLInputElement).value)}
+            placeholder="Default (Pictures\SeeSeeTV)"
+            onchange={(e) => updateStorageDir('snapshot', (e.currentTarget as HTMLInputElement).value)}
             class="h-[28px] min-w-0 w-full rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[12px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)]"
           />
         </label>
@@ -261,11 +281,14 @@
           <input
             type="text"
             value={app.recordingDir}
-            placeholder="Videos/SeeSeeTV"
-            onchange={(e) => app.setRecordingDir((e.currentTarget as HTMLInputElement).value)}
+            placeholder="Default (Videos\SeeSeeTV)"
+            onchange={(e) => updateStorageDir('recording', (e.currentTarget as HTMLInputElement).value)}
             class="h-[28px] min-w-0 w-full rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[12px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)]"
           />
         </label>
+        {#if pathError}
+          <div role="alert" class="text-[11px] text-[var(--status-warn)]">{pathError}</div>
+        {/if}
         <label class="grid grid-cols-[76px_minmax(0,1fr)] items-center gap-2 text-[12px]">
           <span class="truncate text-[var(--ink-secondary)]">Template</span>
           <input

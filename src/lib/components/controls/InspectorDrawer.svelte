@@ -101,8 +101,13 @@
   async function saveDraftTour() {
     if (draftSteps.length === 0) return;
     const existing = app.activeCamera?.tours?.[0];
-    await app.saveTour(existing?.name ?? 'Patrol', draftSteps, existing?.id);
-    tourBuilderOpen = false;
+    app.ptzError = null;
+    try {
+      await app.saveTour(existing?.name ?? 'Patrol', draftSteps, existing?.id);
+      tourBuilderOpen = false;
+    } catch (err) {
+      app.ptzError = err instanceof Error ? err.message : String(err);
+    }
   }
 
   function presetNameById(presetId: string): string {
@@ -460,8 +465,15 @@
                 <button
                   type="button"
                   onclick={() => {
-                    void app.deleteTour(existingTourId);
-                    tourBuilderOpen = false;
+                    app.ptzError = null;
+                    void app
+                      .deleteTour(existingTourId)
+                      .then(() => {
+                        tourBuilderOpen = false;
+                      })
+                      .catch((err) => {
+                        app.ptzError = err instanceof Error ? err.message : String(err);
+                      });
                   }}
                   class="rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] px-2 py-1 text-[11px] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
                 >

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { formatDuration } from '../../format';
   import { isTauri } from '../../ipc/client';
   import { Fmp4ReplayPlayer } from '../../media/fmp4Player';
   import { app } from '../../stores/app.svelte';
@@ -18,13 +19,8 @@
     nowText = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
   }
 
-  function formatDuration(sec: number): string {
-    const m = String(Math.floor(sec / 60)).padStart(2, '0');
-    const s = String(sec % 60).padStart(2, '0');
-    return `${m}:${s}`;
-  }
-
   onMount(() => {
+    if (runningInTauri) return;
     updateClock();
     const id = setInterval(updateClock, 1000);
     return () => clearInterval(id);
@@ -152,7 +148,7 @@
     </div>
   {/if}
 
-  <!-- Snapshot Toast -->
+  <!-- Snapshot & Capture Error Toasts -->
   {#if app.snapshotToastVisible}
     <div
       class="absolute top-3 right-3 z-20 flex items-center gap-2.5 rounded-[var(--r-panel)] border border-[var(--border-strong)] bg-[var(--hud-bg)] px-3 py-2 text-[12px] text-[var(--ink-primary)] shadow-[var(--hud-shadow)] backdrop-blur-md"
@@ -175,10 +171,30 @@
     </div>
   {/if}
 
+  {#if app.captureError}
+    <div
+      role="alert"
+      class="absolute right-3 z-20 flex max-w-[360px] items-center gap-2.5 rounded-[var(--r-panel)] border border-[var(--border-strong)] bg-[var(--hud-bg)] px-3 py-2 text-[12px] text-[var(--ink-primary)] shadow-[var(--hud-shadow)] backdrop-blur-md {app.snapshotToastVisible
+        ? 'top-14'
+        : 'top-3'}"
+    >
+      <span class="h-[7px] w-[7px] shrink-0 rounded-full bg-[var(--status-warn)]"></span>
+      <span class="min-w-0 flex-1 truncate" title={app.captureError}>{app.captureError}</span>
+      <button
+        type="button"
+        aria-label="Dismiss error"
+        onclick={() => (app.captureError = null)}
+        class="flex h-5 w-5 shrink-0 items-center justify-center rounded-[var(--r-ctrl)] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+      >
+        <Icon name="close" size={11} />
+      </button>
+    </div>
+  {/if}
+
   <!-- Auto-Hiding Hover HUD -->
   {#if app.mode === 'live' && app.activeCamera}
     <div
-      class="absolute bottom-3.5 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-[var(--r-hud)] border border-[var(--border-strong)] bg-[var(--hud-bg)] p-1.5 shadow-[var(--hud-shadow)] backdrop-blur-md transition-opacity duration-150 group-hover:opacity-100 {app.talkActive || app.recording
+      class="absolute bottom-3.5 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-[var(--r-hud)] border border-[var(--border-strong)] bg-[var(--hud-bg)] p-1.5 shadow-[var(--hud-shadow)] backdrop-blur-md transition-opacity duration-150 group-hover:opacity-100 {app.talkActive || app.activeCameraRecording
         ? 'opacity-100'
         : 'opacity-90 group-hover:opacity-100'}"
     >
@@ -247,15 +263,15 @@
 
       <button
         type="button"
-        aria-pressed={app.recording}
+        aria-pressed={app.activeCameraRecording}
         onclick={() => app.toggleRecord()}
         title="Record Clip (Ctrl+R)"
-        class="tabular inline-flex h-[30px] items-center gap-1.5 rounded-[var(--r-ctrl)] px-2.5 text-[12px] font-medium transition-colors duration-150 {app.recording
+        class="tabular inline-flex h-[30px] items-center gap-1.5 rounded-[var(--r-ctrl)] px-2.5 text-[12px] font-medium transition-colors duration-150 {app.activeCameraRecording
           ? 'bg-[var(--status-rec)] text-white'
           : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'}"
       >
         <Icon name="record" size={12} />
-        <span>{app.recording ? formatDuration(app.recordingSeconds) : 'Rec'}</span>
+        <span>{app.activeCameraRecording ? formatDuration(app.activeCameraRecordingSeconds) : 'Rec'}</span>
       </button>
 
       <div class="mx-0.5 h-[18px] w-px bg-[var(--border-subtle)]"></div>

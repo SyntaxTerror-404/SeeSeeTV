@@ -51,7 +51,7 @@
     if (heldPtzKeys.size > 0) {
       heldPtzKeys.clear();
     }
-    app.stopPtz();
+    app.stopPtz(false);
     app.stopTalk();
   }
 
@@ -169,11 +169,19 @@
   }
 
   function handleKeyup(e: KeyboardEvent) {
-    if (
-      app.talkMode === 'ptt' &&
-      (matchesBinding(e, app.keybindings.talk) || e.code === app.keybindings.talk.split('+').pop())
-    ) {
-      app.stopTalk();
+    if (app.talkMode === 'ptt') {
+      const parts = app.keybindings.talk.split('+').filter(Boolean);
+      const releasedTalkModifier =
+        (parts.includes('Ctrl') && e.key === 'Control') ||
+        (parts.includes('Alt') && e.key === 'Alt') ||
+        (parts.includes('Shift') && e.key === 'Shift');
+      if (
+        matchesBinding(e, app.keybindings.talk) ||
+        e.code === parts[parts.length - 1] ||
+        releasedTalkModifier
+      ) {
+        app.stopTalk();
+      }
     }
     const ptzKey = ptzKeyId(e);
     if (ptzKey && heldPtzKeys.has(ptzKey)) {

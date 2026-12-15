@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
+  import { formatDuration } from '../../format';
   import { isTauri } from '../../ipc/client';
   import { acquireWebRtcStream } from '../../media/webrtc';
   import { app } from '../../stores/app.svelte';
@@ -10,13 +11,13 @@
     selected = false,
     compact = false,
     hideOsd = false,
-    nowText
+    nowText = ''
   }: {
     camera: Camera;
     selected?: boolean;
     compact?: boolean;
     hideOsd?: boolean;
-    nowText: string;
+    nowText?: string;
   } = $props();
 
   const runningInTauri = isTauri();
@@ -159,12 +160,6 @@
     return `translate(${tx.toFixed(1)}px, ${ty.toFixed(1)}px) scale(${scale.toFixed(2)})`;
   });
 
-  function formatDuration(sec: number): string {
-    const m = String(Math.floor(sec / 60)).padStart(2, '0');
-    const s = String(sec % 60).padStart(2, '0');
-    return `${m}:${s}`;
-  }
-
   function drawScene() {
     if (runningInTauri || !canvasEl) return;
     const rect = canvasEl.getBoundingClientRect();
@@ -306,7 +301,7 @@
     drawScene();
   });
 
-  let lastReconnectNonce = 0;
+  const lastReconnectNonceByCam = new Map<string, number>();
 
   $effect(() => {
     if (!runningInTauri || !videoEl) return;
@@ -320,8 +315,9 @@
     if (!runningInTauri || !videoEl) return;
     const camId = camera.id;
     const nonce = app.reconnectNonce[camId] ?? 0;
-    const forceRestart = nonce !== lastReconnectNonce;
-    lastReconnectNonce = nonce;
+    const prevNonce = lastReconnectNonceByCam.get(camId);
+    const forceRestart = prevNonce !== undefined && nonce !== prevNonce;
+    lastReconnectNonceByCam.set(camId, nonce);
     const profileToken = untrack(
       () => camera.activeProfileToken ?? camera.preferredProfileToken ?? null
     );

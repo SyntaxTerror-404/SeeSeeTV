@@ -1,22 +1,8 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { formatDuration } from '../../format';
   import { app } from '../../stores/app.svelte';
   import Icon from '../icons/Icon.svelte';
   import VideoTile from './VideoTile.svelte';
-
-  let nowText = $state('');
-
-  function updateClock() {
-    const d = new Date();
-    const p = (n: number) => String(n).padStart(2, '0');
-    nowText = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
-  }
-
-  function formatDuration(sec: number): string {
-    const m = String(Math.floor(sec / 60)).padStart(2, '0');
-    const s = String(sec % 60).padStart(2, '0');
-    return `${m}:${s}`;
-  }
 
   function stepCamera(delta: number) {
     if (app.cameras.length < 2) return;
@@ -25,23 +11,17 @@
       ((idx < 0 ? 0 : idx) + delta + app.cameras.length) % app.cameras.length;
     app.selectCamera(app.cameras[nextIdx].id);
   }
-
-  onMount(() => {
-    updateClock();
-    const id = setInterval(updateClock, 1000);
-    return () => clearInterval(id);
-  });
 </script>
 
 <div class="group relative h-screen w-screen overflow-hidden bg-black text-white">
   {#if app.activeCamera}
-    <VideoTile camera={app.activeCamera} compact={true} hideOsd={true} {nowText} />
+    <VideoTile camera={app.activeCamera} compact={true} hideOsd={true} />
 
     <!-- Top drag region + exit PiP -->
     <div
       data-tauri-drag-region
       class="pointer-events-auto absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-2 bg-gradient-to-b from-black/75 to-transparent px-2.5 py-2 transition-opacity duration-150 {app.talkActive ||
-      app.recording
+      app.activeCameraRecording
         ? 'opacity-100'
         : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'}"
     >
@@ -78,7 +58,7 @@
     <!-- Hover-only bottom controls -->
     <div
       class="absolute bottom-2 left-1/2 z-20 flex max-w-[calc(100%-16px)] -translate-x-1/2 items-center gap-1 rounded-[var(--r-hud)] border border-white/20 bg-black/80 p-1 shadow-[var(--hud-shadow)] backdrop-blur-md transition-opacity duration-150 {app.talkActive ||
-      app.recording
+      app.activeCameraRecording
         ? 'opacity-100'
         : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'}"
     >
@@ -141,17 +121,17 @@
 
       <button
         type="button"
-        aria-pressed={app.recording}
+        aria-pressed={app.activeCameraRecording}
         onclick={() => app.toggleRecord()}
-        aria-label={app.recording ? 'Stop Recording' : 'Record'}
+        aria-label={app.activeCameraRecording ? 'Stop Recording' : 'Record'}
         title="Record Clip (Ctrl+R)"
-        class="tabular flex h-6 shrink-0 items-center justify-center gap-1 rounded-[var(--r-ctrl)] px-1.5 text-[11px] font-medium transition-colors duration-150 {app.recording
+        class="tabular flex h-6 shrink-0 items-center justify-center gap-1 rounded-[var(--r-ctrl)] px-1.5 text-[11px] font-medium transition-colors duration-150 {app.activeCameraRecording
           ? 'bg-[var(--status-rec)] text-white'
           : 'text-white/80 hover:bg-white/15 hover:text-white'}"
       >
         <Icon name="record" size={11} />
-        {#if app.recording}
-          <span>{formatDuration(app.recordingSeconds)}</span>
+        {#if app.activeCameraRecording}
+          <span>{formatDuration(app.activeCameraRecordingSeconds)}</span>
         {/if}
       </button>
     </div>
