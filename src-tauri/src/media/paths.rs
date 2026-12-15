@@ -1,11 +1,13 @@
 use std::fs::{File, OpenOptions};
 use std::path::{Component, Path, PathBuf};
 
-use chrono::Local;
+use chrono::{DateTime, Local};
 use tauri::{AppHandle, Manager};
 
 use crate::error::AppError;
 use crate::storage::Database;
+
+pub const DEFAULT_FILENAME_TEMPLATE: &str = "{camera}_{YYYY-MM-DD}_{HH-mm-ss}";
 
 const RESERVED_WINDOWS_NAMES: &[&str] = &[
     "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
@@ -113,10 +115,93 @@ pub fn resolve_output_dir(
     Ok(strip_windows_verbatim_prefix(canonical))
 }
 
+pub fn sanitize_filename_stem(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len().min(120));
+    let mut last_sep = false;
+
+    for ch in raw.trim().chars() {
+        if out.len() >= 120 {
+            break;
+        }
+        let invalid = ch.is_control()
+            || matches!(ch, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|');
+        if invalid || ch.is_whitespace() {
+            if !out.is_empty() && !last_sep {
+                out.push('_');
+                last_sep = true;
+            }
+            continue;
+        }
+        if ch == '.' {
+            // Prevent path traversal ("..") or trailing dots on Windows
+            if out.ends_with('.') || out.is_empty() {
+                continue;
+            }
+            out.push('.');
+            last_sep = false;
+            continue;
+        }
+        out.push(ch);
+        last_sep = ch == '_';
+    }
+
+    while out.ends_with(['_', '.']) {
+        out.pop();
+    }
+
+    let upper = out.to_ascii_uppercase();
+    if RESERVED_WINDOWS_NAMES.contains(&upper.as_str()) {
+        return format!("cam_{out}");
+    }
+
+    out
+}
+
+pub fn render_filename_template(
+    template: Option<&str>,
+    camera_name: &str,
+    now: DateTime<Local>,
+) -> String {
+    let slug = sanitize_filename_slug(camera_name);
+    let date_str = now.format("%Y-%m-%d").to_string();
+    let time_str = now.format("%H-%M-%S").to_string();
+    let raw_tpl = template
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(DEFAULT_FILENAME_TEMPLATE);
+
+    let expanded = raw_tpl
+        .replace("{camera}", &slug)
+        .replace("{YYYY-MM-DD}", &date_str)
+        .replace("{HH-mm-ss}", &time_str)
+        .replace("{YYYY}", &now.format("%Y").to_string())
+        .replace("{MM}", &now.format("%m").to_string())
+        .replace("{DD}", &now.format("%d").to_string())
+        .replace("{HH}", &now.format("%H").to_string())
+        .replace("{mm}", &now.format("%M").to_string())
+        .replace("{ss}", &now.format("%S").to_string());
+
+    let sanitized = sanitize_filename_stem(&expanded);
+    if sanitized.is_empty() {
+        format!("{slug}_{date_str}_{time_str}")
+    } else {
+        sanitized
+    }
+}
+
 pub fn allocate_unique_file(
     canonical_root: &Path,
     camera_name: &str,
     ext: &str,
+) -> Result<(PathBuf, File), AppError> {
+    allocate_unique_file_with_template(canonical_root, camera_name, ext, None)
+}
+
+pub fn allocate_unique_file_with_template(
+    canonical_root: &Path,
+    camera_name: &str,
+    ext: &str,
+    template: Option<&str>,
 ) -> Result<(PathBuf, File), AppError> {
     let clean_ext = ext
         .trim()
@@ -129,14 +214,13 @@ pub fn allocate_unique_file(
         return Err(AppError::Validation("Invalid file extension".into()));
     }
 
-    let slug = sanitize_filename_slug(camera_name);
-    let stamp = Local::now().format("%Y-%m-%d_%H-%M-%S").to_string();
+    let stem = render_filename_template(template, camera_name, Local::now());
 
     for idx in 0..1000u32 {
         let filename = if idx == 0 {
-            format!("{slug}_{stamp}.{clean_ext}")
+            format!("{stem}.{clean_ext}")
         } else {
-            format!("{slug}_{stamp}_{idx}.{clean_ext}")
+            format!("{stem}_{idx}.{clean_ext}")
         };
         let target = canonical_root.join(&filename);
         if target.parent() != Some(canonical_root) {
@@ -189,9 +273,11 @@ pub fn validate_file_within_roots(
 mod tests {
     use std::path::Path;
 
+    use chrono::{Local, TimeZone};
+
     use super::{
-        allocate_unique_file, contains_parent_traversal, sanitize_filename_slug,
-        validate_file_within_roots,
+        allocate_unique_file, allocate_unique_file_with_template, contains_parent_traversal,
+        render_filename_template, sanitize_filename_slug, validate_file_within_roots,
     };
 
     #[test]
@@ -243,5 +329,34 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&root);
         let _ = std::fs::remove_file(&outside);
+    }
+
+    #[test]
+    fn renders_and_sanitizes_custom_filename_templates() {
+        let dt = Local.with_ymd_and_hms(2026, 12, 15, 9, 4, 5).unwrap();
+        assert_eq!(
+            render_filename_template(None, "Front Porch", dt),
+            "front_porch_2026-12-15_09-04-05"
+        );
+        assert_eq!(
+            render_filename_template(Some("{YYYY}/{MM}/{camera}_{HH-mm-ss}"), "Garage", dt),
+            "2026_12_garage_09-04-05"
+        );
+        assert_eq!(
+            render_filename_template(Some("../../CON"), "Living", dt),
+            "cam_CON"
+        );
+        assert_eq!(
+            render_filename_template(Some("///...///"), "Living", dt),
+            "living_2026-12-15_09-04-05"
+        );
+
+        let dir = std::env::temp_dir().join(format!("seeseetv-tpl-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let root = std::fs::canonicalize(&dir).unwrap();
+        let (path, _f) =
+            allocate_unique_file_with_template(&root, "Porch", "mp4", Some("clip_{camera}")).unwrap();
+        assert!(path.file_name().unwrap().to_string_lossy().starts_with("clip_porch"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

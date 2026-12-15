@@ -15,7 +15,7 @@ use url::Url;
 use crate::error::AppError;
 use crate::media::http_digest::{build_digest_auth_header, parse_www_authenticate_digest};
 use crate::media::paths::{
-    allocate_unique_file, resolve_output_dir, validate_file_within_roots,
+    allocate_unique_file_with_template, resolve_output_dir, validate_file_within_roots,
 };
 use crate::models::CameraRecordDto;
 use crate::onvif::{media as onvif_media, OnvifClientContext};
@@ -238,7 +238,9 @@ pub async fn capture_snapshot(
 
     let ext = detect_image_ext(&bytes).unwrap_or("png");
     let root = resolve_output_dir(app, db, "snapshot_dir", "pictures")?;
-    let (path, mut file) = allocate_unique_file(&root, &camera.name, ext)?;
+    let template = db.get_setting("filename_template").ok().flatten();
+    let (path, mut file) =
+        allocate_unique_file_with_template(&root, &camera.name, ext, template.as_deref())?;
     file.write_all(&bytes)
         .map_err(|e| AppError::Storage(format!("Failed writing snapshot file: {e}")))?;
     file.flush()

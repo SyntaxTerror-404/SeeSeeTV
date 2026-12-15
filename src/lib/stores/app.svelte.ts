@@ -54,6 +54,22 @@ import {
   imagingReset,
   imagingSet
 } from '../ipc/imaging';
+import {
+  onTrayAction,
+  onTrayVisibility,
+  updaterCheck,
+  updaterInstall,
+  windowGetAppVersion,
+  windowSetFullscreenState,
+  windowSetTheme,
+  windowTogglePip
+} from '../ipc/window';
+import {
+  DEFAULT_KEYBINDINGS,
+  normalizeKeybindings,
+  type Keybindings,
+  type ShortcutAction
+} from '../keybindings';
 import { probeHevcSupport } from '../media/hevcProbe';
 import { listAudioInputs, MicCapture, type AudioInputDevice } from '../media/microphone';
 import type {
@@ -68,7 +84,8 @@ import type {
   PtzTourStepDto,
   RecordingTickEvent,
   ReplaySessionDto,
-  SaveCameraInput
+  SaveCameraInput,
+  UpdateCheckDto
 } from '../ipc/types';
 import type {
   Camera,
@@ -281,6 +298,7 @@ class AppStore {
   theme = $state<ThemeMode>('dark');
 
   pipOpen = $state<boolean>(false);
+  trayHidden = $state<boolean>(false);
   fullscreen = $state<boolean>(false);
   talkActive = $state<boolean>(false);
   talkMode = $state<'off' | 'ptt' | 'toggle'>('off');
@@ -291,6 +309,14 @@ class AppStore {
   micDevices = $state<AudioInputDevice[]>([]);
   snapshotDir = $state<string>('');
   recordingDir = $state<string>('');
+  filenameTemplate = $state<string>('{camera}_{YYYY-MM-DD}_{HH-mm-ss}');
+  closeToTray = $state<boolean>(false);
+  autoUpdate = $state<boolean>(false);
+  keybindings = $state<Keybindings>({ ...DEFAULT_KEYBINDINGS });
+  appVersion = $state<string>('0.1.0');
+  updateCheck = $state<UpdateCheckDto | null>(null);
+  updateChecking = $state<boolean>(false);
+  updateInstalling = $state<boolean>(false);
   audioByCamera = $state<Record<string, { muted: boolean; volume: number }>>({});
   recordingByCamera = $state<Record<string, RecordingTickEvent>>({});
   mockRecording = $state<boolean>(false);
@@ -484,6 +510,31 @@ class AppStore {
         this.captureError = null;
       }
     });
+    const unlistenTrayAction = await onTrayAction((ev) => {
+      if (ev.action === 'mute_all') {
+        this.muteAll();
+      } else if (ev.action === 'snapshot_active') {
+        void this.captureSnapshot();
+      } else if (ev.action === 'toggle_pip') {
+        void this.togglePip();
+      }
+    });
+    const unlistenTrayVis = await onTrayVisibility((ev) => {
+      this.trayHidden = ev.hidden;
+      if (ev.hidden) {
+        this.stopTalk();
+        this.stopPtz();
+      }
+    });
+
+    const colorSchemeQuery = window.matchMedia('(prefers-color-scheme: light)');
+    const onSystemThemeChange = () => {
+      if (this.theme === 'system') {
+        this.applyThemeDom('system');
+        void windowSetTheme('system').catch(() => {});
+      }
+    };
+    colorSchemeQuery.addEventListener('change', onSystemThemeChange);
 
     const hevc = await probeHevcSupport();
     this.hevcSupported = hevc.supported;
@@ -492,14 +543,25 @@ class AppStore {
     await this.loadAppSettings();
     await this.refreshCameras();
     void this.refreshMicDevices();
+    void windowGetAppVersion()
+      .then((v) => {
+        this.appVersion = v;
+      })
+      .catch(() => {});
+    if (this.autoUpdate) {
+      void this.checkForUpdates(true);
+    }
 
     return () => {
       this.stopTalk();
       this.stopPlaybackSession();
+      colorSchemeQuery.removeEventListener('change', onSystemThemeChange);
       unlistenStatus();
       unlistenHevc();
       unlistenTour();
       unlistenRec();
+      unlistenTrayAction();
+      unlistenTrayVis();
     };
   }
 
@@ -518,6 +580,18 @@ class AppStore {
           this.snapshotDir = s.value;
         } else if (s.key === 'recording_dir') {
           this.recordingDir = s.value;
+        } else if (s.key === 'filename_template') {
+          this.filenameTemplate = s.value.trim() || '{camera}_{YYYY-MM-DD}_{HH-mm-ss}';
+        } else if (s.key === 'close_to_tray') {
+          this.closeToTray = s.value.trim().toLowerCase() === 'true';
+        } else if (s.key === 'auto_update') {
+          this.autoUpdate = s.value.trim().toLowerCase() === 'true';
+        } else if (s.key === 'keybindings_json') {
+          try {
+            this.keybindings = normalizeKeybindings(JSON.parse(s.value));
+          } catch {
+            this.keybindings = { ...DEFAULT_KEYBINDINGS };
+          }
         } else if (s.key.startsWith('camera_audio:')) {
           const camId = s.key.slice('camera_audio:'.length);
           try {
@@ -569,6 +643,97 @@ class AppStore {
     this.recordingDir = dir.trim();
     if (this.runningInTauri) {
       void ipcSetSetting('recording_dir', this.recordingDir).catch(() => {});
+    }
+  }
+
+  setFilenameTemplate(template: string) {
+    const trimmed = template.trim() || '{camera}_{YYYY-MM-DD}_{HH-mm-ss}';
+    this.filenameTemplate = trimmed;
+    if (this.runningInTauri) {
+      void ipcSetSetting('filename_template', trimmed).catch(() => {});
+    }
+  }
+
+  setCloseToTray(enabled: boolean) {
+    this.closeToTray = enabled;
+    if (this.runningInTauri) {
+      void ipcSetSetting('close_to_tray', enabled ? 'true' : 'false').catch(() => {});
+    }
+  }
+
+  setAutoUpdate(enabled: boolean) {
+    this.autoUpdate = enabled;
+    if (this.runningInTauri) {
+      void ipcSetSetting('auto_update', enabled ? 'true' : 'false').catch(() => {});
+    }
+  }
+
+  setKeybinding(action: ShortcutAction, binding: string) {
+    const next = { ...this.keybindings, [action]: binding };
+    this.keybindings = next;
+    if (this.runningInTauri) {
+      void ipcSetSetting('keybindings_json', JSON.stringify(next)).catch(() => {});
+    }
+  }
+
+  resetKeybindings() {
+    this.keybindings = { ...DEFAULT_KEYBINDINGS };
+    if (this.runningInTauri) {
+      void ipcSetSetting('keybindings_json', JSON.stringify(this.keybindings)).catch(() => {});
+    }
+  }
+
+  async checkForUpdates(silent = false): Promise<void> {
+    if (this.updateChecking) return;
+    if (!this.runningInTauri) {
+      if (!silent) {
+        this.updateCheck = {
+          status: 'unconfigured',
+          currentVersion: this.appVersion,
+          availableVersion: null,
+          notes: null,
+          message: 'Desktop build required'
+        };
+      }
+      return;
+    }
+
+    this.updateChecking = true;
+    try {
+      const res = await updaterCheck();
+      if (!silent || res.status === 'available') {
+        this.updateCheck = res;
+      }
+    } catch (err) {
+      if (!silent) {
+        this.updateCheck = {
+          status: 'offline',
+          currentVersion: this.appVersion,
+          availableVersion: null,
+          notes: null,
+          message: err instanceof Error ? err.message : String(err)
+        };
+      }
+    } finally {
+      this.updateChecking = false;
+    }
+  }
+
+  async installUpdate(): Promise<void> {
+    if (!this.runningInTauri || this.updateInstalling) return;
+    this.updateInstalling = true;
+    try {
+      await updaterInstall();
+    } catch (err) {
+      this.updateCheck = {
+        status: 'error',
+        currentVersion: this.appVersion,
+        availableVersion: this.updateCheck?.availableVersion ?? null,
+        notes: this.updateCheck?.notes ?? null,
+        message: err instanceof Error ? err.message : String(err)
+      };
+    } finally {
+      this.updateInstalling = false;
     }
   }
 
@@ -841,15 +1006,36 @@ class AppStore {
     }
   }
 
-  togglePip() {
-    this.pipOpen = !this.pipOpen;
+  async togglePip(force?: boolean): Promise<void> {
+    const next = typeof force === 'boolean' ? force : !this.pipOpen;
+    if (next && this.fullscreen) {
+      this.fullscreen = false;
+    }
+    if (next && this.mode === 'playback') {
+      this.setMode('live');
+    }
+    if (!this.runningInTauri) {
+      this.pipOpen = next;
+      return;
+    }
+    try {
+      this.pipOpen = await windowTogglePip(next);
+    } catch {
+      this.pipOpen = next;
+    }
   }
 
   toggleFullscreen() {
+    if (this.pipOpen) {
+      void this.togglePip(false);
+    }
     this.fullscreen = !this.fullscreen;
     if (this.fullscreen) {
       this.sidebarOpen = false;
       this.inspectorOpen = false;
+    }
+    if (this.runningInTauri) {
+      void windowSetFullscreenState(this.fullscreen).catch(() => {});
     }
   }
 
@@ -953,6 +1139,19 @@ class AppStore {
     const next = { ...prev, muted: !prev.muted };
     this.audioByCamera = { ...this.audioByCamera, [camId]: next };
     this.persistCameraAudio(camId, next);
+  }
+
+  muteAll() {
+    const nextMap = { ...this.audioByCamera };
+    for (const cam of this.cameras) {
+      const prev = nextMap[cam.id] ?? { muted: false, volume: 78 };
+      if (!prev.muted) {
+        const next = { ...prev, muted: true };
+        nextMap[cam.id] = next;
+        this.persistCameraAudio(cam.id, next);
+      }
+    }
+    this.audioByCamera = nextMap;
   }
 
   setCameraVolume(cameraId: string, volume: number) {
@@ -1650,6 +1849,7 @@ class AppStore {
     this.theme = mode;
     this.applyThemeDom(mode);
     if (this.runningInTauri) {
+      void windowSetTheme(mode).catch(() => {});
       void ipcSetSetting('theme', mode).catch(() => {});
     }
   }

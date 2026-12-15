@@ -16,7 +16,7 @@ use crate::media::mp4_muxer::{
     build_avcc_record, extract_sps_pps_nalus, Mp4AudioTrackConfig, Mp4ClipWriter,
     Mp4VideoTrackConfig,
 };
-use crate::media::paths::{allocate_unique_file, resolve_output_dir};
+use crate::media::paths::{allocate_unique_file_with_template, resolve_output_dir};
 use crate::media::supervisor::MediaManager;
 use crate::storage::Database;
 
@@ -76,7 +76,9 @@ impl RecorderManager {
 
         let bus = media.ensure_bus_for_camera(app, camera_id).await?;
         let root = resolve_output_dir(app, &self.db, "recording_dir", "videos")?;
-        let (path, file) = allocate_unique_file(&root, &camera.name, "mp4")?;
+        let template = self.db.get_setting("filename_template").ok().flatten();
+        let (path, file) =
+            allocate_unique_file_with_template(&root, &camera.name, "mp4", template.as_deref())?;
 
         let file_path_str = path.to_string_lossy().into_owned();
         let (stop_tx, stop_rx) = watch::channel(false);

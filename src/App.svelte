@@ -2,11 +2,13 @@
   import { onMount } from 'svelte';
   import CustomTitlebar from './lib/components/shell/CustomTitlebar.svelte';
   import Sidebar from './lib/components/shell/Sidebar.svelte';
+  import MiniPlayer from './lib/components/stage/MiniPlayer.svelte';
   import VideoGrid from './lib/components/stage/VideoGrid.svelte';
   import InspectorDrawer from './lib/components/controls/InspectorDrawer.svelte';
   import ProfileGDrawer from './lib/components/playback/ProfileGDrawer.svelte';
   import AddCameraModal from './lib/components/modals/AddCameraModal.svelte';
   import SettingsModal from './lib/components/modals/SettingsModal.svelte';
+  import { matchesBinding } from './lib/keybindings';
   import { app } from './lib/stores/app.svelte';
 
   const heldPtzKeys = new Set<string>();
@@ -19,13 +21,12 @@
   }
 
   function ptzKeyId(e: KeyboardEvent): string | null {
-    const k = e.key.toLowerCase();
-    if (k === 'w' || k === 'arrowup') return 'up';
-    if (k === 's' || k === 'arrowdown') return 'down';
-    if (k === 'a' || k === 'arrowleft') return 'left';
-    if (k === 'd' || k === 'arrowright') return 'right';
-    if (e.key === '+' || e.key === '=') return 'zoom_in';
-    if (e.key === '-' || e.key === '_') return 'zoom_out';
+    if (e.key === 'ArrowUp' || matchesBinding(e, app.keybindings.ptzUp)) return 'up';
+    if (e.key === 'ArrowDown' || matchesBinding(e, app.keybindings.ptzDown)) return 'down';
+    if (e.key === 'ArrowLeft' || matchesBinding(e, app.keybindings.ptzLeft)) return 'left';
+    if (e.key === 'ArrowRight' || matchesBinding(e, app.keybindings.ptzRight)) return 'right';
+    if (matchesBinding(e, app.keybindings.zoomIn)) return 'zoom_in';
+    if (matchesBinding(e, app.keybindings.zoomOut)) return 'zoom_out';
     return null;
   }
 
@@ -73,7 +74,17 @@
   });
 
   function handleKeydown(e: KeyboardEvent) {
-    if (isEditableTarget(e.target)) return;
+    // Hardening: block browser reload, print, and release DevTools shortcuts
+    if (
+      e.key === 'F5' ||
+      (e.ctrlKey && e.key.toLowerCase() === 'p') ||
+      (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'r') ||
+      (import.meta.env.PROD &&
+        (e.key === 'F12' || (e.ctrlKey && e.shiftKey && ['i', 'j', 'c'].includes(e.key.toLowerCase()))))
+    ) {
+      e.preventDefault();
+      return;
+    }
 
     if (e.key === 'Escape') {
       if (app.rebootConfirming) {
@@ -88,38 +99,59 @@
         app.settingsOpen = false;
         return;
       }
+      if (app.pipOpen) {
+        void app.togglePip(false);
+        return;
+      }
       if (app.fullscreen) {
-        app.fullscreen = false;
+        app.toggleFullscreen();
         return;
       }
       app.exitFocusToGrid();
       return;
     }
 
-    if (e.ctrlKey && e.key.toLowerCase() === 's') {
+    if (app.addCameraOpen || app.settingsOpen || isEditableTarget(e.target)) return;
+
+    if (matchesBinding(e, app.keybindings.snapshot)) {
       e.preventDefault();
-      app.captureSnapshot();
+      void app.captureSnapshot();
       return;
     }
 
-    if (e.ctrlKey && e.key.toLowerCase() === 'r') {
+    if (matchesBinding(e, app.keybindings.record)) {
       e.preventDefault();
       app.toggleRecord();
       return;
     }
 
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (matchesBinding(e, app.keybindings.toggleSidebar)) {
+      e.preventDefault();
+      app.toggleSidebar();
+      return;
+    }
 
-    if (e.key === '[') app.toggleSidebar();
-    if (e.key === ']') app.toggleInspector();
+    if (matchesBinding(e, app.keybindings.toggleInspector)) {
+      e.preventDefault();
+      app.toggleInspector();
+      return;
+    }
 
-    if (e.key === ' ') {
+    if (matchesBinding(e, app.keybindings.togglePip)) {
+      e.preventDefault();
+      void app.togglePip();
+      return;
+    }
+
+    if (matchesBinding(e, app.keybindings.talk)) {
       e.preventDefault();
       if (!e.repeat && app.mode === 'live') {
         void app.startTalk('ptt');
       }
       return;
     }
+
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
 
     if (e.key >= '1' && e.key <= '9') {
       void app.gotoPreset(Number(e.key));
@@ -137,7 +169,10 @@
   }
 
   function handleKeyup(e: KeyboardEvent) {
-    if (e.key === ' ' && app.talkMode === 'ptt') {
+    if (
+      app.talkMode === 'ptt' &&
+      (matchesBinding(e, app.keybindings.talk) || e.code === app.keybindings.talk.split('+').pop())
+    ) {
       app.stopTalk();
     }
     const ptzKey = ptzKeyId(e);
@@ -148,29 +183,44 @@
   }
 </script>
 
-<svelte:window onkeydown={handleKeydown} onkeyup={handleKeyup} onblur={releaseAllActiveControls} />
+<svelte:window
+  onkeydown={handleKeydown}
+  onkeyup={handleKeyup}
+  onblur={releaseAllActiveControls}
+  oncontextmenu={(e) => {
+    if (!isEditableTarget(e.target)) {
+      e.preventDefault();
+    }
+  }}
+/>
 
-<div class="flex h-screen w-screen flex-col overflow-hidden bg-[var(--bg-stage)] text-[var(--ink-primary)]">
-  {#if !app.fullscreen}
-    <CustomTitlebar />
-  {/if}
-
-  <main class="flex min-h-0 flex-1 overflow-hidden">
+{#if app.trayHidden}
+  <div class="h-screen w-screen bg-[var(--bg-stage)]" aria-hidden="true"></div>
+{:else if app.pipOpen}
+  <MiniPlayer />
+{:else}
+  <div class="flex h-screen w-screen flex-col overflow-hidden bg-[var(--bg-stage)] text-[var(--ink-primary)]">
     {#if !app.fullscreen}
-      <Sidebar />
+      <CustomTitlebar />
     {/if}
 
-    <VideoGrid />
+    <main class="flex min-h-0 flex-1 overflow-hidden">
+      {#if !app.fullscreen}
+        <Sidebar />
+      {/if}
+
+      <VideoGrid />
+
+      {#if !app.fullscreen}
+        <InspectorDrawer />
+      {/if}
+    </main>
 
     {#if !app.fullscreen}
-      <InspectorDrawer />
+      <ProfileGDrawer />
     {/if}
-  </main>
 
-  {#if !app.fullscreen}
-    <ProfileGDrawer />
-  {/if}
-
-  <AddCameraModal />
-  <SettingsModal />
-</div>
+    <AddCameraModal />
+    <SettingsModal />
+  </div>
+{/if}
