@@ -1,8 +1,60 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { isTauri } from '../../ipc/client';
+  import { windowSetMaxButtonRect } from '../../ipc/window';
   import { app } from '../../stores/app.svelte';
   import Icon from '../icons/Icon.svelte';
+
+  let headerEl: HTMLElement | undefined = $state();
+  let maxBtnEl: HTMLButtonElement | undefined = $state();
+  let maximized = $state(false);
+
+  function syncMaxButtonRect() {
+    if (!isTauri() || !maxBtnEl) return;
+    const r = maxBtnEl.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    void windowSetMaxButtonRect(
+      Math.round(r.left * dpr),
+      Math.round(r.top * dpr),
+      Math.round(r.width * dpr),
+      Math.round(r.height * dpr)
+    ).catch(() => {});
+  }
+
+  async function refreshMaximizedState() {
+    if (!isTauri()) return;
+    try {
+      maximized = await getCurrentWindow().isMaximized();
+    } catch {
+      // ignore outside native window
+    }
+  }
+
+  onMount(() => {
+    if (!isTauri()) return;
+    syncMaxButtonRect();
+    void refreshMaximizedState();
+
+    const ro = new ResizeObserver(() => {
+      syncMaxButtonRect();
+      void refreshMaximizedState();
+    });
+    if (headerEl) ro.observe(headerEl);
+    if (maxBtnEl) ro.observe(maxBtnEl);
+
+    const onResize = () => {
+      syncMaxButtonRect();
+      void refreshMaximizedState();
+    };
+    window.addEventListener('resize', onResize);
+
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', onResize);
+      void windowSetMaxButtonRect(0, 0, 0, 0).catch(() => {});
+    };
+  });
 
   function handleMinimize() {
     if (!isTauri()) return;
@@ -11,7 +63,9 @@
 
   function handleMaximize() {
     if (!isTauri()) return;
-    void getCurrentWindow().toggleMaximize();
+    void getCurrentWindow()
+      .toggleMaximize()
+      .then(() => refreshMaximizedState());
   }
 
   function handleClose() {
@@ -21,6 +75,7 @@
 </script>
 
 <header
+  bind:this={headerEl}
   data-tauri-drag-region
   class="flex min-h-[42px] shrink-0 items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-shell)] py-2 pl-3.5 pr-2.5"
 >
@@ -113,9 +168,10 @@
         <Icon name="minimize" size={12} />
       </button>
       <button
+        bind:this={maxBtnEl}
         type="button"
         onclick={handleMaximize}
-        aria-label="Maximize"
+        aria-label={maximized ? 'Restore' : 'Maximize'}
         class="flex h-[26px] w-[32px] items-center justify-center rounded-[var(--r-ctrl)] text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
       >
         <Icon name="maximize" size={12} />

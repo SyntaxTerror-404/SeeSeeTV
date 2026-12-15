@@ -1,4 +1,5 @@
 pub mod commands;
+pub mod desktop;
 pub mod error;
 pub mod media;
 pub mod models;
@@ -8,21 +9,65 @@ pub mod storage;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use tauri::{Manager, RunEvent};
+use tauri::{Manager, RunEvent, WindowEvent};
+use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 
+use desktop::tray::{handle_close_requested, setup_tray};
+use desktop::windows_frame::{harden_webview, install_windows_frame, sync_window_theme};
 use state::AppState;
 use storage::{Database, KeyringCredentialStore};
+
+const WINDOW_STATE_FLAGS: StateFlags = StateFlags::from_bits_truncate(
+    StateFlags::SIZE.bits() | StateFlags::POSITION.bits() | StateFlags::MAXIMIZED.bits(),
+);
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(WINDOW_STATE_FLAGS)
+                .build(),
+        )
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let app_data_dir = app.path().app_data_dir()?;
             let db_path = app_data_dir.join("seeseetv.db");
             let db = Arc::new(Database::open(&db_path)?);
             let credentials = Arc::new(KeyringCredentialStore::new());
-            app.manage(AppState::new(db, credentials));
+            let app_state = AppState::new(Arc::clone(&db), credentials);
+            let hit_state = Arc::clone(&app_state.desktop.hit_state);
+            app.manage(app_state);
+
+            if let Some(main_win) = app.get_webview_window("main") {
+                install_windows_frame(&main_win, hit_state);
+                harden_webview(&main_win);
+                let saved_theme = db
+                    .get_setting("theme")
+                    .ok()
+                    .flatten()
+                    .unwrap_or_else(|| "dark".to_string());
+                let _ = sync_window_theme(&main_win, &saved_theme);
+            }
+
+            setup_tray(app)?;
             Ok(())
+        })
+        .on_window_event(|window, event| match event {
+            WindowEvent::CloseRequested { api, .. } => {
+                handle_close_requested(window, api);
+            }
+            WindowEvent::ScaleFactorChanged { scale_factor, .. } if window.label() == "main" => {
+                let border = (6.0 * scale_factor).round().clamp(4.0, 16.0) as i32;
+                window
+                    .app_handle()
+                    .state::<AppState>()
+                    .desktop
+                    .hit_state
+                    .resize_border_px
+                    .store(border, Ordering::SeqCst);
+            }
+            _ => {}
         })
         .invoke_handler(tauri::generate_handler![
             commands::cameras::list_cameras,
@@ -68,6 +113,13 @@ pub fn run() {
             commands::playback::replay_set_speed,
             commands::playback::replay_set_paused,
             commands::playback::replay_stop,
+            commands::window::window_toggle_pip,
+            commands::window::window_set_theme,
+            commands::window::window_set_max_button_rect,
+            commands::window::window_set_fullscreen_state,
+            commands::window::window_get_app_version,
+            commands::window::updater_check,
+            commands::window::updater_install,
         ])
         .build(tauri::generate_context!())
         .expect("error while building SeeSeeTV");
@@ -83,6 +135,14 @@ pub fn run() {
                     if !cleanup_started.swap(true, Ordering::SeqCst) {
                         let handle = app_handle.clone();
                         let exit_ready_flag = Arc::clone(&exit_ready);
+                        let state = handle.state::<AppState>();
+                        if let Some(win) = handle.get_webview_window("main") {
+                            state
+                                .desktop
+                                .pip
+                                .restore_if_active(&win, &state.desktop.hit_state);
+                        }
+                        let _ = handle.save_window_state(WINDOW_STATE_FLAGS);
                         tauri::async_runtime::spawn(async move {
                             let state = handle.state::<AppState>();
                             state.recorder.finalize_all().await;
@@ -98,6 +158,13 @@ pub fn run() {
             }
             RunEvent::Exit if !cleanup_started.swap(true, Ordering::SeqCst) => {
                 let state = app_handle.state::<AppState>();
+                if let Some(win) = app_handle.get_webview_window("main") {
+                    state
+                        .desktop
+                        .pip
+                        .restore_if_active(&win, &state.desktop.hit_state);
+                }
+                let _ = app_handle.save_window_state(WINDOW_STATE_FLAGS);
                 tauri::async_runtime::block_on(async {
                     state.recorder.finalize_all().await;
                     state.replay.shutdown_all().await;

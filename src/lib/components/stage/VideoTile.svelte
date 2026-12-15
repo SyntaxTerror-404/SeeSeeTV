@@ -9,11 +9,13 @@
     camera,
     selected = false,
     compact = false,
+    hideOsd = false,
     nowText
   }: {
     camera: Camera;
     selected?: boolean;
     compact?: boolean;
+    hideOsd?: boolean;
     nowText: string;
   } = $props();
 
@@ -391,10 +393,11 @@
     ></canvas>
   {/if}
 
-  <div class="pointer-events-none absolute top-3 right-3 left-3 flex items-center justify-between gap-2">
-    <span
-      class="tabular inline-flex min-w-0 max-w-[calc(100%-84px)] overflow-hidden items-center gap-2 rounded-[var(--r-ctrl)] border border-white/15 bg-black/75 px-2.5 py-1 text-[11px] text-white backdrop-blur-md"
-    >
+  {#if !hideOsd}
+    <div class="pointer-events-none absolute top-3 right-3 left-3 flex items-center justify-between gap-2">
+      <span
+        class="tabular inline-flex min-w-0 max-w-[calc(100%-84px)] overflow-hidden items-center gap-2 rounded-[var(--r-ctrl)] border border-white/15 bg-black/75 px-2.5 py-1 text-[11px] text-white backdrop-blur-md"
+      >
       <span
         class="h-[7px] w-[7px] shrink-0 rounded-full"
         style:background={camera.status === 'live'
@@ -470,6 +473,7 @@
       {/if}
     </div>
   </div>
+  {/if}
 
   {#if hevcAlert}
     <div

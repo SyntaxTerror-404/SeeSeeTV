@@ -168,23 +168,6 @@
     </div>
   {/if}
 
-  <!-- Always-on-Top PiP Preview -->
-  {#if app.pipOpen && app.activeCamera}
-    <div
-      class="absolute right-3.5 bottom-16 z-20 aspect-video w-[240px] overflow-hidden rounded-[var(--r-panel)] border border-[var(--border-strong)] bg-black shadow-[var(--hud-shadow)]"
-    >
-      <VideoTile camera={app.activeCamera} compact={true} {nowText} />
-      <button
-        type="button"
-        onclick={() => app.togglePip()}
-        aria-label="Close Mini-Player"
-        class="absolute top-2 right-2 flex h-6 w-6 items-center justify-center rounded-[var(--r-ctrl)] border border-white/20 bg-black/80 text-white hover:bg-black"
-      >
-        <Icon name="close" size={12} />
-      </button>
-    </div>
-  {/if}
-
   <!-- Auto-Hiding Hover HUD -->
   {#if app.mode === 'live' && app.activeCamera}
     <div

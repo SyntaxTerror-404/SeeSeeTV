@@ -5,3 +5,4 @@ pub mod imaging;
 pub mod playback;
 pub mod ptz;
 pub mod stream;
+pub mod window;

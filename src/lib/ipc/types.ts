@@ -253,3 +253,19 @@ export interface ReplaySessionDto {
   wsUrl: string;
   bearerToken: string;
 }
+
+export interface TrayActionEvent {
+  action: 'mute_all' | 'snapshot_active' | 'toggle_pip';
+}
+
+export interface TrayVisibilityEvent {
+  hidden: boolean;
+}
+
+export interface UpdateCheckDto {
+  status: 'available' | 'up_to_date' | 'offline' | 'unconfigured' | 'error';
+  currentVersion: string;
+  availableVersion: string | null;
+  notes: string | null;
+  message: string | null;
+}

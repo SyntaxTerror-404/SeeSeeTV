@@ -1,6 +1,7 @@
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
+use crate::desktop::DesktopManager;
 use crate::media::{BackchannelManager, MediaManager, RecorderManager, ReplayManager};
 use crate::onvif::ptz::{OnvifPtzTransport, PtzController, PtzTransport};
 use crate::onvif::OnvifClientContext;
@@ -16,6 +17,7 @@ pub struct AppState {
     pub replay: ReplayManager,
     pub onvif: Arc<OnvifClientContext>,
     pub ptz: Arc<PtzController>,
+    pub desktop: DesktopManager,
 }
 
 impl AppState {
@@ -50,6 +52,7 @@ impl AppState {
             replay,
             onvif,
             ptz,
+            desktop: DesktopManager::default(),
         }
     }
 }
