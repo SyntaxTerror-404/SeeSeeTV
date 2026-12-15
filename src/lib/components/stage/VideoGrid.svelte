@@ -10,6 +10,7 @@
   let nowText = $state('');
   let replayVideoEl: HTMLVideoElement | undefined = $state();
   let replayStreamError = $state<string | null>(null);
+  let activePlayer: Fmp4ReplayPlayer | null = null;
 
   function updateClock() {
     const d = new Date();
@@ -43,13 +44,19 @@
         replayStreamError = msg;
       }
     });
+    player.setPlaying(app.playbackPlaying);
+    activePlayer = player;
     return () => {
+      if (activePlayer === player) {
+        activePlayer = null;
+      }
       player.destroy();
     };
   });
 
   $effect(() => {
     if (!runningInTauri || app.mode !== 'playback' || !replayVideoEl) return;
+    activePlayer?.setPlaying(app.playbackPlaying);
     if (app.playbackPlaying) {
       void replayVideoEl.play().catch(() => {});
     } else {

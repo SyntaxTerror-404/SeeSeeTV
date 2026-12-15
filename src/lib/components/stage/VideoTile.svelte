@@ -146,13 +146,6 @@
     }
   }
 
-  let videoFilter = $derived.by(() => {
-    const bright = 0.65 + (camera.imaging.brightness / 100) * 0.7;
-    const contrast = 0.7 + (camera.imaging.contrast / 100) * 0.6;
-    const sat = camera.imaging.ir === 'night' ? 0.08 : camera.imaging.saturation / 50;
-    return `brightness(${bright.toFixed(2)}) contrast(${contrast.toFixed(2)}) saturate(${sat.toFixed(2)})`;
-  });
-
   let videoTransform = $derived.by(() => {
     const hasPtzSim =
       !runningInTauri &&
@@ -381,7 +374,6 @@
       muted={app.isCameraMuted(camera.id) || camera.id !== app.activeCameraId}
       class="absolute inset-0 block h-full w-full bg-black object-contain"
       style:transform={videoTransform}
-      style:filter={videoFilter}
     ></video>
   {:else}
     <canvas

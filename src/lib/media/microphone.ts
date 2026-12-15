@@ -13,7 +13,7 @@ export async function listAudioInputs(): Promise<AudioInputDevice[]> {
   }));
 }
 
-function downsampleAndEncodeI16(
+export function downsampleAndEncodeI16(
   input: Float32Array,
   fromRate: number,
   toRate: number
@@ -43,26 +43,12 @@ function downsampleAndEncodeI16(
   };
 }
 
-const WORKLET_CODE = `
-class PcmCaptureProcessor extends AudioWorkletProcessor {
-  process(inputs) {
-    const ch = inputs[0]?.[0];
-    if (ch && ch.length > 0) {
-      this.port.postMessage(new Float32Array(ch));
-    }
-    return true;
-  }
-}
-registerProcessor('seeseetv-pcm-capture', PcmCaptureProcessor);
-`;
-
 export class MicCapture {
   private stream: MediaStream | null = null;
   private ctx: AudioContext | null = null;
   private source: MediaStreamAudioSourceNode | null = null;
   private processorNode: AudioNode | null = null;
   private silentGain: GainNode | null = null;
-  private workletUrl: string | null = null;
   private active = false;
 
   async start(
@@ -134,10 +120,7 @@ export class MicCapture {
 
     if (ctx.audioWorklet && typeof AudioWorkletNode !== 'undefined') {
       try {
-        const blob = new Blob([WORKLET_CODE], { type: 'application/javascript' });
-        const url = URL.createObjectURL(blob);
-        this.workletUrl = url;
-        await ctx.audioWorklet.addModule(url);
+        await ctx.audioWorklet.addModule('/pcm-capture-worklet.js');
         if (!this.active) {
           this.stop();
           return;
@@ -197,11 +180,6 @@ export class MicCapture {
       void this.ctx.close().catch(() => {});
       this.ctx = null;
     }
-
-    if (this.workletUrl) {
-      URL.revokeObjectURL(this.workletUrl);
-      this.workletUrl = null;
-    }
   }
 }
 
@@ -217,17 +195,27 @@ export class MicLevelMonitor {
     this.stop();
     if (!navigator.mediaDevices?.getUserMedia) return;
 
+    this.active = true;
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: deviceId ? { deviceId: { exact: deviceId } } : true,
       video: false
     });
+    if (!this.active) {
+      for (const track of stream.getTracks()) {
+        track.stop();
+      }
+      return;
+    }
     this.stream = stream;
-    this.active = true;
 
     const ctx = new AudioContext();
     this.ctx = ctx;
     if (ctx.state === 'suspended') {
       await ctx.resume();
+    }
+    if (!this.active) {
+      this.stop();
+      return;
     }
     const source = ctx.createMediaStreamSource(stream);
     const analyser = ctx.createAnalyser();

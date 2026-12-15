@@ -22,6 +22,7 @@ export class Fmp4ReplayPlayer {
   private queue: ArrayBuffer[] = [];
   private pendingMime: string | null = null;
   private mediaSourceOpen = false;
+  private shouldPlay = true;
   private destroyed = false;
 
   constructor(
@@ -101,6 +102,10 @@ export class Fmp4ReplayPlayer {
     }
   }
 
+  setPlaying(playing: boolean) {
+    this.shouldPlay = playing;
+  }
+
   private pumpQueue() {
     if (this.destroyed) return;
     const sb = this.sourceBuffer;
@@ -111,7 +116,7 @@ export class Fmp4ReplayPlayer {
     if (!next) return;
     try {
       sb.appendBuffer(next);
-      if (this.videoEl.paused && this.videoEl.readyState >= 2) {
+      if (this.shouldPlay && this.videoEl.paused && this.videoEl.readyState >= 2) {
         void this.videoEl.play().catch(() => {});
       }
     } catch {
