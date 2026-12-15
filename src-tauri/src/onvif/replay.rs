@@ -117,8 +117,9 @@ pub fn parse_get_recording_summary(xml: &str) -> Result<RecordingSummary, AppErr
 }
 
 pub fn build_find_recordings_body(max_matches: u32) -> String {
+    // Empty <tse:Scope/> is valid per ONVIF SearchScope; empty IncludedSources/RecordingInformationFilter causes SOAP faults.
     format!(
-        r#"<tse:FindRecordings><tse:Scope><tt:IncludedSources/><tt:RecordingInformationFilter/></tse:Scope><tse:MaxMatches>{max_matches}</tse:MaxMatches><tse:KeepAliveTime>PT30S</tse:KeepAliveTime></tse:FindRecordings>"#
+        r#"<tse:FindRecordings><tse:Scope/><tse:MaxMatches>{max_matches}</tse:MaxMatches><tse:KeepAliveTime>PT30S</tse:KeepAliveTime></tse:FindRecordings>"#
     )
 }
 
@@ -321,10 +322,19 @@ mod tests {
     use chrono::{TimeZone, Utc};
 
     use super::{
-        build_segments_for_window, parse_date_window_utc, parse_date_window_with_offset,
-        parse_find_recordings, parse_get_recording_search_results, parse_get_recording_summary,
-        parse_get_replay_uri, RecordingInfo, RecordingSummary,
+        build_find_recordings_body, build_segments_for_window, parse_date_window_utc,
+        parse_date_window_with_offset, parse_find_recordings, parse_get_recording_search_results,
+        parse_get_recording_summary, parse_get_replay_uri, RecordingInfo, RecordingSummary,
     };
+
+    #[test]
+    fn builds_valid_unfiltered_find_recordings_scope() {
+        let body = build_find_recordings_body(128);
+        assert!(body.contains("<tse:Scope/>"));
+        assert!(!body.contains("IncludedSources"));
+        assert!(!body.contains("RecordingInformationFilter"));
+        assert!(body.contains("<tse:MaxMatches>128</tse:MaxMatches>"));
+    }
 
     #[test]
     fn parses_recording_summary_find_results_and_replay_uri() {
