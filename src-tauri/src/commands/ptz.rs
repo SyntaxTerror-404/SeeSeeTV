@@ -46,16 +46,15 @@ pub async fn ptz_list_presets(
     sync_remote: Option<bool>,
 ) -> Result<Vec<PtzPresetDto>, AppError> {
     if sync_remote.unwrap_or(false) {
-        if let Ok(target) = state.onvif.resolve_ptz_target(&camera_id).await {
-            let remote = ptz::get_presets(
-                &state.onvif.soap,
-                &target.xaddr,
-                target.auth.as_deref(),
-                &target.profile_token,
-            )
-            .await?;
-            return state.db.sync_onvif_presets(&camera_id, &remote);
-        }
+        let target = state.onvif.resolve_ptz_target(&camera_id).await?;
+        let remote = ptz::get_presets(
+            &state.onvif.soap,
+            &target.xaddr,
+            target.auth.as_deref(),
+            &target.profile_token,
+        )
+        .await?;
+        return state.db.sync_onvif_presets(&camera_id, &remote);
     }
     state.db.list_ptz_presets(&camera_id)
 }

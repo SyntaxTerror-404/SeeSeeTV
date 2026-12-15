@@ -11,6 +11,7 @@ use uuid::Uuid;
 use crate::error::AppError;
 use crate::models::DiscoveredCameraDto;
 use crate::onvif::soap::{child_text_recursive, find_all};
+use crate::storage::credentials::percent_decode;
 
 const WS_DISCOVERY_MULTICAST: Ipv4Addr = Ipv4Addr::new(239, 255, 255, 250);
 const WS_DISCOVERY_PORT: u16 = 3702;
@@ -19,26 +20,6 @@ fn build_probe_xml(message_id: &str, target_type: &str) -> String {
     format!(
         r#"<?xml version="1.0" encoding="UTF-8"?><e:Envelope xmlns:e="http://www.w3.org/2003/05/soap-envelope" xmlns:w="http://schemas.xmlsoap.org/ws/2004/08/addressing" xmlns:d="http://schemas.xmlsoap.org/ws/2005/04/discovery" xmlns:dn="http://www.onvif.org/ver10/network/wsdl" xmlns:tds="http://www.onvif.org/ver10/device/wsdl"><e:Header><w:MessageID>uuid:{message_id}</w:MessageID><w:To e:mustUnderstand="true">urn:schemas-xmlsoap-org:ws:2005:04:discovery</w:To><w:Action a:mustUnderstand="true" xmlns:a="http://schemas.xmlsoap.org/ws/2004/08/addressing">http://schemas.xmlsoap.org/ws/2005/04/discovery/Probe</w:Action></e:Header><e:Body><d:Probe><d:Types>{target_type}</d:Types></d:Probe></e:Body></e:Envelope>"#
     )
-}
-
-fn percent_decode(raw: &str) -> String {
-    let bytes = raw.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            if let Ok(hex) = std::str::from_utf8(&bytes[i + 1..i + 3]) {
-                if let Ok(b) = u8::from_str_radix(hex, 16) {
-                    out.push(b);
-                    i += 3;
-                    continue;
-                }
-            }
-        }
-        out.push(bytes[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
 }
 
 fn extract_scope_value(scopes: &str, prefix: &str) -> Option<String> {
@@ -64,32 +45,24 @@ pub fn parse_probe_match(xml: &str, source_ip: IpAddr) -> Vec<DiscoveredCameraDt
         let scopes_raw = child_text_recursive(m, "Scopes").unwrap_or_default();
         let address_id = child_text_recursive(m, "Address").unwrap_or_default();
 
-        let selected_xaddr = xaddrs_raw
+        let candidates: Vec<(String, String, u16)> = xaddrs_raw
             .split_whitespace()
             .filter_map(|candidate| {
                 let url = Url::parse(candidate).ok()?;
                 if url.scheme() != "http" && url.scheme() != "https" {
                     return None;
                 }
-                let host = url.host_str()?;
+                let host = url.host_str()?.to_string();
                 let port = url.port_or_known_default().unwrap_or(80);
-                Some((url.to_string(), host.to_string(), port))
+                Some((url.to_string(), host, port))
             })
+            .collect();
+
+        let selected_xaddr = candidates
+            .iter()
             .find(|(_, host, _)| host.parse::<Ipv4Addr>().is_ok())
-            .or_else(|| {
-                xaddrs_raw
-                    .split_whitespace()
-                    .filter_map(|candidate| {
-                        let url = Url::parse(candidate).ok()?;
-                        if url.scheme() != "http" && url.scheme() != "https" {
-                            return None;
-                        }
-                        let host = url.host_str()?.to_string();
-                        let port = url.port_or_known_default().unwrap_or(80);
-                        Some((url.to_string(), host, port))
-                    })
-                    .next()
-            });
+            .or_else(|| candidates.first())
+            .cloned();
 
         let Some((xaddr, host, port)) = selected_xaddr else {
             continue;

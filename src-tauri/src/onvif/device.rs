@@ -36,7 +36,6 @@ pub struct OnvifEndpoints {
     pub replay_xaddr: Option<String>,
     pub search_xaddr: Option<String>,
     pub has_ptz: bool,
-    pub has_imaging: bool,
     pub has_profile_g: bool,
 }
 
@@ -193,11 +192,17 @@ pub fn parse_system_reboot(xml: &str) -> Result<String, AppError> {
 pub async fn get_services_or_capabilities(
     soap: &SoapClient,
     xaddr: &str,
-    security_header: Option<&str>,
+    make_auth: impl Fn() -> Option<String>,
 ) -> Result<OnvifEndpoints, AppError> {
     let services_body = "<tds:GetServices><tds:IncludeCapability>false</tds:IncludeCapability></tds:GetServices>";
+    let services_auth = make_auth();
     match soap
-        .post_soap(xaddr, SOAP_GET_SERVICES_ACTION, services_body, security_header)
+        .post_soap(
+            xaddr,
+            SOAP_GET_SERVICES_ACTION,
+            services_body,
+            services_auth.as_deref(),
+        )
         .await
     {
         Ok(xml) => {
@@ -211,12 +216,13 @@ pub async fn get_services_or_capabilities(
     }
 
     let caps_body = "<tds:GetCapabilities><tds:Category>All</tds:Category></tds:GetCapabilities>";
+    let caps_auth = make_auth();
     let xml = soap
         .post_soap(
             xaddr,
             SOAP_GET_CAPABILITIES_ACTION,
             caps_body,
-            security_header,
+            caps_auth.as_deref(),
         )
         .await?;
     parse_get_capabilities(&xml)
@@ -243,7 +249,6 @@ pub fn parse_get_services(xml: &str) -> Result<OnvifEndpoints, AppError> {
             endpoints.has_ptz = true;
         } else if ns.contains("/ver20/imaging/") || ns.contains("/ver10/imaging/") {
             endpoints.imaging_xaddr = Some(url);
-            endpoints.has_imaging = true;
         } else if ns.contains("/ver10/replay/") {
             endpoints.replay_xaddr = Some(url);
             endpoints.has_profile_g = true;
@@ -272,7 +277,6 @@ pub fn parse_get_capabilities(xml: &str) -> Result<OnvifEndpoints, AppError> {
     }
     if let Some(imaging) = find_descendant(root, "Imaging") {
         endpoints.imaging_xaddr = child_text(imaging, "XAddr").map(ToOwned::to_owned);
-        endpoints.has_imaging = endpoints.imaging_xaddr.is_some();
     }
     for ext in find_all(root, "Extension") {
         if let Some(replay) = find_descendant(ext, "Replay") {
@@ -334,7 +338,7 @@ mod tests {
             Some("http://192.168.1.42/onvif/media_service")
         );
         assert!(ep.has_ptz);
-        assert!(ep.has_imaging);
+        assert!(ep.imaging_xaddr.is_some());
         assert!(ep.has_profile_g);
     }
 

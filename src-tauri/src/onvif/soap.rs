@@ -33,6 +33,10 @@ impl SoapClient {
         Self { http }
     }
 
+    pub fn http_client(&self) -> &Client {
+        &self.http
+    }
+
     pub fn build_envelope(body_xml: &str, security_header: Option<&str>) -> String {
         let header_block = match security_header {
             Some(sec) if !sec.trim().is_empty() => format!("<s:Header>{sec}</s:Header>"),
@@ -60,7 +64,7 @@ impl SoapClient {
         let ct_header = HeaderValue::from_str(&content_type)
             .map_err(|e| AppError::Validation(format!("Invalid SOAP action header: {e}")))?;
 
-        let response = self
+        let mut resp = self
             .http
             .post(&clean.sanitized)
             .header(CONTENT_TYPE, ct_header)
@@ -69,14 +73,17 @@ impl SoapClient {
             .await
             .map_err(|e| AppError::Network(format!("ONVIF request failed: {e}")))?;
 
-        let status = response.status();
-        let bytes = response
-            .bytes()
+        let status = resp.status();
+        let mut bytes = Vec::new();
+        while let Some(chunk) = resp
+            .chunk()
             .await
-            .map_err(|e| AppError::Network(format!("Failed reading ONVIF response: {e}")))?;
-
-        if bytes.len() > MAX_SOAP_BYTES {
-            return Err(AppError::Onvif("ONVIF response exceeded 2 MB limit".into()));
+            .map_err(|e| AppError::Network(format!("Failed reading ONVIF response: {e}")))?
+        {
+            if bytes.len().saturating_add(chunk.len()) > MAX_SOAP_BYTES {
+                return Err(AppError::Onvif("ONVIF response exceeded 2 MB limit".into()));
+            }
+            bytes.extend_from_slice(&chunk);
         }
 
         if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {

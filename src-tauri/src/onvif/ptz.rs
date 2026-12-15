@@ -319,6 +319,7 @@ struct CameraPtzState {
     move_generation: u64,
     moving: bool,
     deadman_task: Option<JoinHandle<()>>,
+    tour_generation: u64,
     tour_stop_tx: Option<watch::Sender<bool>>,
     tour_task: Option<JoinHandle<()>>,
 }
@@ -492,17 +493,17 @@ impl PtzController {
         }
 
         let (stop_tx, mut stop_rx) = watch::channel(false);
-        {
-            let mut guard = self.states.lock().await;
-            let state = guard.entry(camera_id.to_string()).or_default();
-            Self::cancel_tour_locked(camera_id, state, &on_tour_event);
-            state.move_generation = state.move_generation.saturating_add(1);
-            state.moving = false;
-            if let Some(prev) = state.deadman_task.take() {
-                prev.abort();
-            }
-            state.tour_stop_tx = Some(stop_tx);
+        let mut guard = self.states.lock().await;
+        let state = guard.entry(camera_id.to_string()).or_default();
+        Self::cancel_tour_locked(camera_id, state, &on_tour_event);
+        state.move_generation = state.move_generation.saturating_add(1);
+        state.moving = false;
+        if let Some(prev) = state.deadman_task.take() {
+            prev.abort();
         }
+        state.tour_generation = state.tour_generation.saturating_add(1);
+        let my_tour_gen = state.tour_generation;
+        state.tour_stop_tx = Some(stop_tx);
 
         let transport = Arc::clone(&self.transport);
         let cam_id = camera_id.to_string();
@@ -544,17 +545,14 @@ impl PtzController {
             }
             let mut g = states.lock().await;
             if let Some(st) = g.get_mut(&cam_id) {
-                st.tour_stop_tx = None;
-                st.tour_task = None;
+                if st.tour_generation == my_tour_gen {
+                    st.tour_stop_tx = None;
+                    st.tour_task = None;
+                }
             }
         });
 
-        let mut guard = self.states.lock().await;
-        if let Some(state) = guard.get_mut(camera_id) {
-            state.tour_task = Some(handle);
-        } else {
-            handle.abort();
-        }
+        state.tour_task = Some(handle);
         Ok(())
     }
 
@@ -912,5 +910,47 @@ mod tests {
             .calls()
             .iter()
             .any(|c| matches!(c, MockCall::Stop(id) if id == "cam-1")));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn restarting_tour_rapidly_preserves_new_tour_cancellation_handle() {
+        let transport = Arc::new(MockPtzTransport::new());
+        let controller = PtzController::new(Arc::clone(&transport) as Arc<dyn PtzTransport>);
+        let (_events, cb) = event_collector();
+
+        controller
+            .start_tour(
+                "cam-1",
+                "tour-a",
+                vec![("p1".into(), "tok_a".into(), 5, 0.5)],
+                Arc::clone(&cb),
+            )
+            .await
+            .unwrap();
+        controller
+            .start_tour(
+                "cam-1",
+                "tour-b",
+                vec![
+                    ("p1".into(), "tok_b1".into(), 5, 0.5),
+                    ("p2".into(), "tok_b2".into(), 5, 0.5),
+                ],
+                Arc::clone(&cb),
+            )
+            .await
+            .unwrap();
+
+        // Let old aborted/exited task settle and run step 1 of tour-b
+        tokio::task::yield_now().await;
+        tokio::task::yield_now().await;
+
+        controller.stop_tour("cam-1", cb).await.unwrap();
+        tokio::time::advance(Duration::from_secs(10)).await;
+        tokio::task::yield_now().await;
+
+        assert!(!transport
+            .calls()
+            .iter()
+            .any(|c| matches!(c, MockCall::GotoPreset(_, tok) if tok == "tok_b2")));
     }
 }

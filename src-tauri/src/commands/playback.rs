@@ -10,8 +10,12 @@ pub async fn replay_list_segments(
     state: State<'_, AppState>,
     camera_id: String,
     date_iso: String,
+    tz_offset_mins: Option<i32>,
 ) -> Result<ReplaySegmentsResponseDto, AppError> {
-    state.onvif.list_replay_segments(&camera_id, &date_iso).await
+    state
+        .onvif
+        .list_replay_segments(&camera_id, &date_iso, tz_offset_mins)
+        .await
 }
 
 #[tauri::command]

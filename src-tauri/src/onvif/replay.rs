@@ -59,15 +59,24 @@ fn parse_onvif_datetime(raw: &str) -> Option<DateTime<Utc>> {
         .map(|dt| dt.with_timezone(&Utc))
 }
 
-pub fn parse_date_window_utc(date_iso: &str) -> Result<(DateTime<Utc>, DateTime<Utc>), AppError> {
+pub fn parse_date_window_with_offset(
+    date_iso: &str,
+    tz_offset_mins: Option<i32>,
+) -> Result<(DateTime<Utc>, DateTime<Utc>), AppError> {
     let date = NaiveDate::parse_from_str(date_iso.trim(), "%Y-%m-%d")
         .map_err(|e| AppError::Validation(format!("Invalid date '{date_iso}' (expected YYYY-MM-DD): {e}")))?;
     let start_naive = date
         .and_hms_opt(0, 0, 0)
         .ok_or_else(|| AppError::Validation("Invalid start of day".into()))?;
-    let start = Utc.from_utc_datetime(&start_naive);
+    // JS getTimezoneOffset() returns UTC - local in minutes (e.g. UTC+8 => -480).
+    let offset_mins = i64::from(tz_offset_mins.unwrap_or(0).clamp(-840, 840));
+    let start = Utc.from_utc_datetime(&start_naive) + chrono::Duration::minutes(offset_mins);
     let end = start + chrono::Duration::days(1);
     Ok((start, end))
+}
+
+pub fn parse_date_window_utc(date_iso: &str) -> Result<(DateTime<Utc>, DateTime<Utc>), AppError> {
+    parse_date_window_with_offset(date_iso, Some(0))
 }
 
 pub async fn get_recording_summary(
@@ -288,7 +297,10 @@ pub fn build_segments_for_window(
         let start_offset = (clamped_start - window_start).num_milliseconds() as f64 / 1000.0;
         let duration = (clamped_end - clamped_start).num_milliseconds() as f64 / 1000.0;
         let start_pct = ((start_offset / window_secs) * 100.0).clamp(0.0, 100.0);
-        let width_pct = ((duration / window_secs) * 100.0).clamp(0.25, 100.0 - start_pct);
+        let max_w = (100.0 - start_pct).max(0.0);
+        let width_pct = ((duration / window_secs) * 100.0)
+            .min(max_w)
+            .max(max_w.min(0.25));
 
         segments.push(RecordingSegmentDto {
             recording_token: rec.recording_token.clone(),
@@ -309,9 +321,9 @@ mod tests {
     use chrono::{TimeZone, Utc};
 
     use super::{
-        build_segments_for_window, parse_date_window_utc, parse_find_recordings,
-        parse_get_recording_search_results, parse_get_recording_summary, parse_get_replay_uri,
-        RecordingInfo, RecordingSummary,
+        build_segments_for_window, parse_date_window_utc, parse_date_window_with_offset,
+        parse_find_recordings, parse_get_recording_search_results, parse_get_recording_summary,
+        parse_get_replay_uri, RecordingInfo, RecordingSummary,
     };
 
     #[test]
@@ -423,5 +435,23 @@ mod tests {
         assert!((segs[1].start_pct - 50.0).abs() < 0.01);
         assert!((segs[1].width_pct - 25.0).abs() < 0.01);
         assert_eq!(segs[1].kind, "motion");
+    }
+
+    #[test]
+    fn handles_late_night_segments_without_clamp_panic_and_applies_tz_offset() {
+        let (win_start, win_end) = parse_date_window_utc("2026-12-14").unwrap();
+        let late = vec![RecordingInfo {
+            recording_token: "rec_late".into(),
+            earliest: Some(Utc.with_ymd_and_hms(2026, 12, 14, 23, 58, 0).unwrap()),
+            latest: Some(Utc.with_ymd_and_hms(2026, 12, 14, 23, 59, 30).unwrap()),
+            content_description: "Continuous".into(),
+        }];
+        let segs = build_segments_for_window(&late, None, win_start, win_end);
+        assert_eq!(segs.len(), 1);
+        assert!(segs[0].start_pct + segs[0].width_pct <= 100.0001);
+
+        let (tz_start, tz_end) = parse_date_window_with_offset("2026-12-15", Some(-480)).unwrap();
+        assert_eq!(tz_start, Utc.with_ymd_and_hms(2026, 12, 14, 16, 0, 0).unwrap());
+        assert_eq!(tz_end, Utc.with_ymd_and_hms(2026, 12, 15, 16, 0, 0).unwrap());
     }
 }
