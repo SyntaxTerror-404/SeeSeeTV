@@ -25,8 +25,11 @@ use crate::media::http_digest::{build_digest_auth_header, parse_www_authenticate
 use crate::media::mp4_muxer::{
     annex_b_to_avcc_video_sample, extract_sps_pps_nalus, Fmp4Sample, Fmp4Segmenter,
 };
+use crate::media::snapshot::validate_camera_host_url;
 use crate::onvif::OnvifClientContext;
 use crate::storage::{strip_url_credentials, CredentialStore, Database};
+
+const MAX_RTSP_BUF_BYTES: usize = 2 * 1024 * 1024;
 
 const ALLOWED_ORIGINS: &[&str] = &[
     "http://localhost:1420",
@@ -114,8 +117,7 @@ impl ReplayManager {
             .get_replay_rtsp_uri(camera_id, recording_token)
             .await?;
         let clean = strip_url_credentials(&raw_replay_uri)?;
-        let replay_url = Url::parse(&clean.sanitized)
-            .map_err(|e| AppError::Rtsp(format!("Invalid replay RTSP URI: {e}")))?;
+        let replay_url = validate_camera_host_url(&clean.sanitized, &camera, &["rtsp"])?;
 
         let username = if !camera.username.trim().is_empty() {
             camera.username.trim().to_string()
@@ -465,20 +467,24 @@ impl H264RtpDepacketizer {
         payload: &[u8],
         rtp_timestamp: u32,
         marker: bool,
-    ) -> Option<(Vec<u8>, u32, bool)> {
+    ) -> Vec<(Vec<u8>, u32, bool)> {
+        let mut completed = Vec::new();
         if payload.is_empty() {
-            return None;
+            return completed;
         }
 
-        let mut completed: Option<(Vec<u8>, u32, bool)> = None;
         if let Some(prev_ts) = self.current_ts {
-            if prev_ts != rtp_timestamp && !self.current_au.is_empty() {
-                completed = Some((
-                    std::mem::take(&mut self.current_au),
-                    prev_ts,
-                    self.current_is_keyframe,
-                ));
-                self.current_is_keyframe = false;
+            if prev_ts != rtp_timestamp {
+                self.fu_active = false;
+                self.fu_buffer.clear();
+                if !self.current_au.is_empty() {
+                    completed.push((
+                        std::mem::take(&mut self.current_au),
+                        prev_ts,
+                        self.current_is_keyframe,
+                    ));
+                    self.current_is_keyframe = false;
+                }
             }
         }
         self.current_ts = Some(rtp_timestamp);
@@ -550,9 +556,9 @@ impl H264RtpDepacketizer {
             _ => {}
         }
 
-        if marker && completed.is_none() && !self.current_au.is_empty() {
+        if marker && !self.current_au.is_empty() {
             let ts = self.current_ts.unwrap_or(rtp_timestamp);
-            completed = Some((
+            completed.push((
                 std::mem::take(&mut self.current_au),
                 ts,
                 self.current_is_keyframe,
@@ -612,41 +618,49 @@ impl RtspTcpConn {
         })
     }
 
-    fn try_parse_packet(&mut self) -> Option<RtspPacket> {
-        while !self.read_buf.is_empty() && matches!(self.read_buf[0], b'\r' | b'\n') {
-            self.read_buf.advance(1);
+    fn try_parse_packet(
+        read_buf: &mut BytesMut,
+        session_id: &mut Option<String>,
+    ) -> Result<Option<RtspPacket>, AppError> {
+        while !read_buf.is_empty() && matches!(read_buf[0], b'\r' | b'\n') {
+            read_buf.advance(1);
         }
-        if self.read_buf.is_empty() {
-            return None;
-        }
-
-        if self.read_buf[0] == b'$' {
-            if self.read_buf.len() < 4 {
-                return None;
-            }
-            let channel = self.read_buf[1];
-            let len = u16::from_be_bytes([self.read_buf[2], self.read_buf[3]]) as usize;
-            if self.read_buf.len() < 4 + len {
-                return None;
-            }
-            self.read_buf.advance(4);
-            let payload = self.read_buf.split_to(len).to_vec();
-            return Some(RtspPacket::Interleaved { channel, payload });
+        if read_buf.is_empty() {
+            return Ok(None);
         }
 
-        let hdr_end = self
-            .read_buf
+        if read_buf[0] == b'$' {
+            if read_buf.len() < 4 {
+                return Ok(None);
+            }
+            let channel = read_buf[1];
+            let len = u16::from_be_bytes([read_buf[2], read_buf[3]]) as usize;
+            if read_buf.len() < 4 + len {
+                return Ok(None);
+            }
+            read_buf.advance(4);
+            let payload = read_buf.split_to(len).to_vec();
+            return Ok(Some(RtspPacket::Interleaved { channel, payload }));
+        }
+
+        let Some(hdr_end) = read_buf
             .windows(4)
             .position(|w| w == b"\r\n\r\n")
             .map(|p| (p, 4usize))
             .or_else(|| {
-                self.read_buf
+                read_buf
                     .windows(2)
                     .position(|w| w == b"\n\n")
                     .map(|p| (p, 2usize))
-            })?;
+            })
+        else {
+            if read_buf.len() > MAX_RTSP_BUF_BYTES {
+                return Err(AppError::Rtsp("RTSP header exceeded 2 MB limit".into()));
+            }
+            return Ok(None);
+        };
 
-        let hdr_bytes = &self.read_buf[..hdr_end.0];
+        let hdr_bytes = &read_buf[..hdr_end.0];
         let hdr_text = String::from_utf8_lossy(hdr_bytes);
         let mut lines = hdr_text.lines();
         let status_line = lines.next().unwrap_or_default();
@@ -667,34 +681,37 @@ impl RtspTcpConn {
             .get("content-length")
             .and_then(|v| v.parse::<usize>().ok())
             .unwrap_or(0)
-            .min(2 * 1024 * 1024);
+            .min(MAX_RTSP_BUF_BYTES);
 
         let body_start = hdr_end.0 + hdr_end.1;
-        if self.read_buf.len() < body_start + content_len {
-            return None;
+        if read_buf.len() < body_start + content_len {
+            return Ok(None);
         }
 
-        self.read_buf.advance(body_start);
-        let body = self.read_buf.split_to(content_len).to_vec();
+        read_buf.advance(body_start);
+        let body = read_buf.split_to(content_len).to_vec();
 
         if let Some(sess) = headers.get("session") {
             let sess_id = sess.split(';').next().unwrap_or(sess).trim().to_string();
             if !sess_id.is_empty() {
-                self.session_id = Some(sess_id);
+                *session_id = Some(sess_id);
             }
         }
 
-        Some(RtspPacket::Response(RtspResponse {
+        Ok(Some(RtspPacket::Response(RtspResponse {
             status,
             headers,
             body,
-        }))
+        })))
     }
 
     async fn read_next_packet(&mut self) -> Result<RtspPacket, AppError> {
         loop {
-            if let Some(pkt) = self.try_parse_packet() {
+            if let Some(pkt) = Self::try_parse_packet(&mut self.read_buf, &mut self.session_id)? {
                 return Ok(pkt);
+            }
+            if self.read_buf.len() > MAX_RTSP_BUF_BYTES {
+                return Err(AppError::Rtsp("RTSP buffer exceeded 2 MB limit".into()));
             }
             let n = self
                 .read_half
@@ -738,12 +755,16 @@ impl RtspTcpConn {
                 .await
                 .map_err(|e| AppError::Rtsp(format!("RTSP flush failed: {e}")))?;
 
-            let resp = loop {
-                match self.read_next_packet().await? {
-                    RtspPacket::Interleaved { .. } => continue,
-                    RtspPacket::Response(r) => break r,
+            let resp = tokio::time::timeout(Duration::from_secs(10), async {
+                loop {
+                    match self.read_next_packet().await? {
+                        RtspPacket::Interleaved { .. } => continue,
+                        RtspPacket::Response(r) => return Ok(r),
+                    }
                 }
-            };
+            })
+            .await
+            .map_err(|_| AppError::Rtsp(format!("RTSP {method} timed out")))??;
 
             if resp.status == 401
                 && attempt == 0
@@ -777,6 +798,15 @@ struct ParsedSdpVideo {
     control_uri: String,
     payload_type: u8,
     sps_pps: Option<(Vec<u8>, Vec<u8>)>,
+}
+
+fn ensure_trailing_slash(url: &Url) -> Url {
+    let mut out = url.clone();
+    if !out.path().ends_with('/') {
+        let next_path = format!("{}/", out.path());
+        out.set_path(&next_path);
+    }
+    out
 }
 
 fn parse_replay_sdp(sdp: &str, base_url: &Url) -> ParsedSdpVideo {
@@ -830,11 +860,12 @@ fn parse_replay_sdp(sdp: &str, base_url: &Url) -> ParsedSdpVideo {
         }
     }
 
+    let control_base = ensure_trailing_slash(base_url);
     let control_uri = match control_attr {
         Some(c) if c.starts_with("rtsp://") || c.starts_with("rtsps://") => c,
         Some(c) if c == "*" => base_url.to_string(),
-        Some(c) => base_url
-            .join(&c)
+        Some(c) => control_base
+            .join(c.trim_start_matches('/'))
             .map(|u| u.to_string())
             .unwrap_or_else(|_| base_url.to_string()),
         None => base_url.to_string(),
@@ -855,7 +886,7 @@ async fn send_replay_play(
 ) -> Result<RtspResponse, AppError> {
     let range = format_rtsp_clock_range(start_dt);
     let scale = format_rtsp_scale(speed);
-    let resp = conn
+    let mut resp = conn
         .send_request(
             "PLAY",
             base_uri,
@@ -868,11 +899,91 @@ async fn send_replay_play(
         )
         .await?;
     if resp.status == 551 {
-        return conn
+        resp = conn
             .send_request("PLAY", base_uri, &[("Range", &range), ("Scale", &scale)])
-            .await;
+            .await?;
+    }
+    if resp.status != 200 {
+        return Err(AppError::Rtsp(format!(
+            "RTSP replay PLAY returned {}",
+            resp.status
+        )));
     }
     Ok(resp)
+}
+
+fn current_playback_dt(
+    current_start: DateTime<Utc>,
+    base_decode_90khz: u64,
+    current_speed: f32,
+) -> DateTime<Utc> {
+    let play_ms = ((base_decode_90khz as f64 / 90.0) * f64::from(current_speed)) as i64;
+    current_start + chrono::Duration::milliseconds(play_ms)
+}
+
+async fn send_ws_error(out_tx: &mpsc::Sender<WsOutMsg>, message: impl Into<String>) {
+    let _ = out_tx
+        .send(WsOutMsg::Text(
+            serde_json::json!({ "type": "error", "message": message.into() }).to_string(),
+        ))
+        .await;
+}
+
+async fn emit_reset_and_init(
+    out_tx: &mpsc::Sender<WsOutMsg>,
+    start_dt: DateTime<Utc>,
+    speed: f32,
+    sps_pps: Option<&(Vec<u8>, Vec<u8>)>,
+    init_sent: bool,
+) {
+    let _ = out_tx
+        .send(WsOutMsg::Text(
+            serde_json::json!({
+                "type": "reset",
+                "startIso": start_dt.to_rfc3339(),
+                "speed": speed
+            })
+            .to_string(),
+        ))
+        .await;
+    if init_sent {
+        if let Some((sps, pps)) = sps_pps {
+            let (mime, init) = Fmp4Segmenter::build_init_segment(sps, pps, 1920, 1080);
+            let _ = out_tx
+                .send(WsOutMsg::Text(
+                    serde_json::json!({ "type": "init", "mimeCodec": mime }).to_string(),
+                ))
+                .await;
+            let _ = out_tx.send(WsOutMsg::Binary(init)).await;
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn flush_media_segment(
+    out_tx: &mpsc::Sender<WsOutMsg>,
+    seq_num: &mut u32,
+    base_decode_90khz: &mut u64,
+    pending_samples: &mut Vec<Fmp4Sample>,
+    current_start: DateTime<Utc>,
+    current_speed: f32,
+) -> bool {
+    let seg = Fmp4Segmenter::build_media_segment(*seq_num, *base_decode_90khz, pending_samples);
+    *seq_num += 1;
+    let seg_dur: u64 = pending_samples
+        .iter()
+        .map(|s| u64::from(s.duration_90khz))
+        .sum();
+    *base_decode_90khz += seg_dur;
+    pending_samples.clear();
+    if out_tx.send(WsOutMsg::Binary(seg)).await.is_err() {
+        return false;
+    }
+    let cur_iso = current_playback_dt(current_start, *base_decode_90khz, current_speed).to_rfc3339();
+    let _ = out_tx.try_send(WsOutMsg::Text(
+        serde_json::json!({ "type": "time", "currentIso": cur_iso }).to_string(),
+    ));
+    true
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -928,7 +1039,13 @@ async fn run_rtsp_replay_session(
     };
 
     let sdp_str = String::from_utf8_lossy(&desc_resp.body);
-    let parsed_sdp = parse_replay_sdp(&sdp_str, &replay_url);
+    let content_base = desc_resp
+        .headers
+        .get("content-base")
+        .or_else(|| desc_resp.headers.get("content-location"))
+        .and_then(|s| Url::parse(s).ok())
+        .unwrap_or_else(|| replay_url.clone());
+    let parsed_sdp = parse_replay_sdp(&sdp_str, &content_base);
 
     let setup_resp = match conn
         .send_request(
@@ -1018,37 +1135,81 @@ async fn run_rtsp_replay_session(
                             last_rtp_ts = None;
                             base_decode_90khz = 0;
                             seq_num = 1;
-                            let _ = out_tx.send(WsOutMsg::Text(
-                                serde_json::json!({
-                                    "type": "reset",
-                                    "startIso": current_start.to_rfc3339(),
-                                    "speed": current_speed
-                                }).to_string()
-                            )).await;
-                            if init_sent {
-                                if let Some((ref sps, ref pps)) = sps_pps {
-                                    let (mime, init) = Fmp4Segmenter::build_init_segment(sps, pps, 1920, 1080);
-                                    let _ = out_tx.send(WsOutMsg::Text(
-                                        serde_json::json!({ "type": "init", "mimeCodec": mime }).to_string()
-                                    )).await;
-                                    let _ = out_tx.send(WsOutMsg::Binary(init)).await;
-                                }
+                            emit_reset_and_init(
+                                &out_tx,
+                                current_start,
+                                current_speed,
+                                sps_pps.as_ref(),
+                                init_sent,
+                            )
+                            .await;
+                            if let Err(e) =
+                                send_replay_play(&mut conn, &base_uri, current_start, current_speed)
+                                    .await
+                            {
+                                send_ws_error(&out_tx, e.to_string()).await;
                             }
-                            let _ = send_replay_play(&mut conn, &base_uri, current_start, current_speed).await;
                         }
                     }
                     ReplayCmd::SetSpeed { speed } => {
+                        current_start =
+                            current_playback_dt(current_start, base_decode_90khz, current_speed);
                         current_speed = speed;
+                        depacketizer.reset();
+                        pending_samples.clear();
+                        last_rtp_ts = None;
+                        base_decode_90khz = 0;
+                        seq_num = 1;
                         if !paused {
-                            let _ = send_replay_play(&mut conn, &base_uri, current_start, current_speed).await;
+                            emit_reset_and_init(
+                                &out_tx,
+                                current_start,
+                                current_speed,
+                                sps_pps.as_ref(),
+                                init_sent,
+                            )
+                            .await;
+                            if let Err(e) =
+                                send_replay_play(&mut conn, &base_uri, current_start, current_speed)
+                                    .await
+                            {
+                                send_ws_error(&out_tx, e.to_string()).await;
+                            }
                         }
                     }
                     ReplayCmd::SetPaused { paused: next_paused } => {
+                        if paused == next_paused {
+                            continue;
+                        }
                         paused = next_paused;
                         if paused {
+                            current_start = current_playback_dt(
+                                current_start,
+                                base_decode_90khz,
+                                current_speed,
+                            );
+                            base_decode_90khz = 0;
                             let _ = conn.send_request("PAUSE", &base_uri, &[]).await;
                         } else {
-                            let _ = send_replay_play(&mut conn, &base_uri, current_start, current_speed).await;
+                            depacketizer.reset();
+                            pending_samples.clear();
+                            last_rtp_ts = None;
+                            base_decode_90khz = 0;
+                            seq_num = 1;
+                            emit_reset_and_init(
+                                &out_tx,
+                                current_start,
+                                current_speed,
+                                sps_pps.as_ref(),
+                                init_sent,
+                            )
+                            .await;
+                            if let Err(e) =
+                                send_replay_play(&mut conn, &base_uri, current_start, current_speed)
+                                    .await
+                            {
+                                send_ws_error(&out_tx, e.to_string()).await;
+                            }
                         }
                     }
                 }
@@ -1077,7 +1238,7 @@ async fn run_rtsp_replay_session(
                     continue;
                 }
 
-                if let Some((au_annex_b, au_ts, is_keyframe)) =
+                for (au_annex_b, au_ts, is_keyframe) in
                     depacketizer.push_rtp_packet(&payload[hdr_len..], rtp_ts, marker)
                 {
                     if sps_pps.is_none() {
@@ -1109,24 +1270,19 @@ async fn run_rtsp_replay_session(
                     };
                     last_rtp_ts = Some(au_ts);
 
-                    if is_keyframe && !pending_samples.is_empty() {
-                        let seg = Fmp4Segmenter::build_media_segment(
-                            seq_num,
-                            base_decode_90khz,
-                            &pending_samples,
-                        );
-                        seq_num += 1;
-                        let seg_dur: u64 = pending_samples.iter().map(|s| u64::from(s.duration_90khz)).sum();
-                        base_decode_90khz += seg_dur;
-                        pending_samples.clear();
-                        if out_tx.send(WsOutMsg::Binary(seg)).await.is_err() {
-                            break;
-                        }
-                        let play_ms = ((base_decode_90khz as f64 / 90.0) * f64::from(current_speed)) as i64;
-                        let cur_iso = (current_start + chrono::Duration::milliseconds(play_ms)).to_rfc3339();
-                        let _ = out_tx.try_send(WsOutMsg::Text(
-                            serde_json::json!({ "type": "time", "currentIso": cur_iso }).to_string()
-                        ));
+                    if is_keyframe
+                        && !pending_samples.is_empty()
+                        && !flush_media_segment(
+                            &out_tx,
+                            &mut seq_num,
+                            &mut base_decode_90khz,
+                            &mut pending_samples,
+                            current_start,
+                            current_speed,
+                        )
+                        .await
+                    {
+                        return;
                     }
 
                     pending_samples.push(Fmp4Sample {
@@ -1135,24 +1291,18 @@ async fn run_rtsp_replay_session(
                         is_keyframe,
                     });
 
-                    if pending_samples.len() >= 15 {
-                        let seg = Fmp4Segmenter::build_media_segment(
-                            seq_num,
-                            base_decode_90khz,
-                            &pending_samples,
-                        );
-                        seq_num += 1;
-                        let seg_dur: u64 = pending_samples.iter().map(|s| u64::from(s.duration_90khz)).sum();
-                        base_decode_90khz += seg_dur;
-                        pending_samples.clear();
-                        if out_tx.send(WsOutMsg::Binary(seg)).await.is_err() {
-                            break;
-                        }
-                        let play_ms = ((base_decode_90khz as f64 / 90.0) * f64::from(current_speed)) as i64;
-                        let cur_iso = (current_start + chrono::Duration::milliseconds(play_ms)).to_rfc3339();
-                        let _ = out_tx.try_send(WsOutMsg::Text(
-                            serde_json::json!({ "type": "time", "currentIso": cur_iso }).to_string()
-                        ));
+                    if pending_samples.len() >= 15
+                        && !flush_media_segment(
+                            &out_tx,
+                            &mut seq_num,
+                            &mut base_decode_90khz,
+                            &mut pending_samples,
+                            current_start,
+                            current_speed,
+                        )
+                        .await
+                    {
+                        return;
                     }
                 }
             }
@@ -1275,23 +1425,78 @@ mod tests {
 
         // STAP-A containing SPS (0x67, 0x42) and PPS (0x68, 0xce)
         let stap_a = [24u8, 0, 2, 0x67, 0x42, 0, 2, 0x68, 0xce];
-        assert!(dep.push_rtp_packet(&stap_a, 90_000, false).is_none());
+        assert!(dep.push_rtp_packet(&stap_a, 90_000, false).is_empty());
 
         // FU-A IDR start (fu_ind=0x7c, fu_hdr=0x85 -> start + nal type 5 -> reconstructed 0x65)
         let fua_start = [0x7Cu8, 0x85, 0x88, 0x84];
-        assert!(dep.push_rtp_packet(&fua_start, 90_000, false).is_none());
+        assert!(dep.push_rtp_packet(&fua_start, 90_000, false).is_empty());
 
         // FU-A IDR end (fu_ind=0x7c, fu_hdr=0x45 -> end + nal type 5) with marker=true
         let fua_end = [0x7Cu8, 0x45, 0x21, 0xA0];
-        let (au, ts, key) = dep.push_rtp_packet(&fua_end, 90_000, true).unwrap();
-        assert_eq!(ts, 90_000);
-        assert!(key);
+        let frames = dep.push_rtp_packet(&fua_end, 90_000, true);
+        assert_eq!(frames.len(), 1);
+        let (au, ts, key) = &frames[0];
+        assert_eq!(*ts, 90_000);
+        assert!(*key);
         assert_eq!(
-            au,
+            *au,
             vec![
                 0, 0, 0, 1, 0x67, 0x42, 0, 0, 0, 1, 0x68, 0xce, 0, 0, 0, 1, 0x65, 0x88, 0x84, 0x21,
                 0xA0
             ]
         );
+    }
+
+    #[test]
+    fn h264_rtp_depacketizer_flushes_prev_and_single_marked_frame_on_ts_change_and_clears_fua() {
+        let mut dep = H264RtpDepacketizer::default();
+
+        // Incomplete FU-A + P-frame at ts=1000 (end packet dropped)
+        assert!(dep.push_rtp_packet(&[0x41, 0x10], 1_000, false).is_empty());
+        assert!(dep.push_rtp_packet(&[0x7C, 0x81, 0x99], 1_000, false).is_empty());
+
+        // Next timestamp arrives as a single-packet marked frame -> emits both prev (ts=1000) and new (ts=4000)
+        let out = dep.push_rtp_packet(&[0x41, 0x22], 4_000, true);
+        assert_eq!(out.len(), 2);
+        assert_eq!(out[0].1, 1_000);
+        assert_eq!(out[0].0, vec![0, 0, 0, 1, 0x41, 0x10]);
+        assert_eq!(out[1].1, 4_000);
+        assert_eq!(out[1].0, vec![0, 0, 0, 1, 0x41, 0x22]);
+    }
+
+    #[test]
+    fn parse_replay_sdp_resolves_relative_control_uri_under_base_path() {
+        use super::parse_replay_sdp;
+        use url::Url;
+
+        let base = Url::parse("rtsp://192.168.1.42:554/onvif/replay/rec_1").unwrap();
+        let sdp = "m=video 0 RTP/AVP 96\r\na=rtpmap:96 H264/90000\r\na=control:trackID=1\r\n";
+        let parsed = parse_replay_sdp(sdp, &base);
+        assert_eq!(
+            parsed.control_uri,
+            "rtsp://192.168.1.42:554/onvif/replay/rec_1/trackID=1"
+        );
+    }
+
+    #[test]
+    fn rtsp_packet_parser_handles_interleaved_partial_and_oversized_headers() {
+        use super::{RtspPacket, RtspTcpConn, MAX_RTSP_BUF_BYTES};
+        use bytes::BytesMut;
+
+        let mut buf = BytesMut::from(&b"$"[..]);
+        buf.extend_from_slice(&[0u8, 0, 3, 1, 2]);
+        let mut sid = None;
+        assert!(RtspTcpConn::try_parse_packet(&mut buf, &mut sid).unwrap().is_none());
+        buf.extend_from_slice(&[3u8]);
+        let pkt = RtspTcpConn::try_parse_packet(&mut buf, &mut sid).unwrap().unwrap();
+        assert!(matches!(pkt, RtspPacket::Interleaved { channel: 0, payload } if payload == [1, 2, 3]));
+
+        let mut resp_buf = BytesMut::from("RTSP/1.0 200 OK\r\nSession: abc123;timeout=60\r\nContent-Length: 2\r\n\r\nhi");
+        let resp = RtspTcpConn::try_parse_packet(&mut resp_buf, &mut sid).unwrap().unwrap();
+        assert!(matches!(resp, RtspPacket::Response(r) if r.status == 200 && r.body == b"hi"));
+        assert_eq!(sid.as_deref(), Some("abc123"));
+
+        let mut huge = BytesMut::from(vec![b'A'; MAX_RTSP_BUF_BYTES + 1].as_slice());
+        assert!(RtspTcpConn::try_parse_packet(&mut huge, &mut sid).is_err());
     }
 }
