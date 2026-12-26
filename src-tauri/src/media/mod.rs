@@ -7,6 +7,7 @@ pub mod mp4_muxer;
 pub mod paths;
 pub mod recorder;
 pub mod rtsp_client;
+pub mod rtsp_replay;
 pub mod snapshot;
 pub mod supervisor;
 pub mod webrtc_bridge;
