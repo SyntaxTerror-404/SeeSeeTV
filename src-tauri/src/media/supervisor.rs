@@ -277,6 +277,27 @@ impl MediaManager {
         Ok(())
     }
 
+    pub async fn stop_if_unused(&self, app: &AppHandle, camera_id: &str) {
+        if self.peers.lock().await.contains_key(camera_id) {
+            return;
+        }
+        if let Some(sup) = self.supervisors.lock().await.remove(camera_id) {
+            let _ = sup.stop_tx.send(true);
+            let _ = sup.task.await;
+            emit_status(
+                app,
+                camera_id,
+                SupervisorState::Disconnected,
+                Some(sup.active_profile_token),
+                0,
+                0.0,
+                None,
+                None,
+                None,
+            );
+        }
+    }
+
     pub async fn switch_profile(&self, camera_id: &str, profile_token: &str) -> Result<(), AppError> {
         let trimmed = profile_token.trim();
         if trimmed.is_empty() {

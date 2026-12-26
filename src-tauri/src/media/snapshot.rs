@@ -250,10 +250,16 @@ pub async fn capture_snapshot(
     let template = db.get_setting("filename_template").ok().flatten();
     let (path, mut file) =
         allocate_unique_file_with_template(&root, &camera.name, ext, template.as_deref())?;
-    file.write_all(&bytes)
-        .map_err(|e| AppError::Storage(format!("Failed writing snapshot file: {e}")))?;
-    file.flush()
-        .map_err(|e| AppError::Storage(format!("Failed flushing snapshot file: {e}")))?;
+    let write_res = file
+        .write_all(&bytes)
+        .and_then(|()| file.flush());
+    if let Err(e) = write_res {
+        drop(file);
+        let _ = std::fs::remove_file(&path);
+        return Err(AppError::Storage(format!(
+            "Failed writing snapshot file: {e}"
+        )));
+    }
 
     let filename = path
         .file_name()

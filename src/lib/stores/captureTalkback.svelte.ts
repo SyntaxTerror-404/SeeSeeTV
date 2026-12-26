@@ -39,6 +39,7 @@ export class CaptureTalkbackStore {
   private recInterval: ReturnType<typeof setInterval> | null = null;
   private toastTimeout: ReturnType<typeof setTimeout> | null = null;
   private volumePersistTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private recordingPending = new Set<string>();
   private micCapture = new MicCapture();
   private talkStartNonce = 0;
 
@@ -273,25 +274,21 @@ export class CaptureTalkbackStore {
       return;
     }
 
+    if (this.recordingPending.has(cam.id)) return;
+    this.recordingPending.add(cam.id);
     this.captureError = null;
     const isRec = this.recordingByCamera[cam.id]?.active ?? false;
-    if (isRec) {
-      void recordingStop(cam.id)
-        .then((ev) => {
-          this.recordingByCamera = { ...this.recordingByCamera, [cam.id]: ev };
-        })
-        .catch((err) => {
-          this.captureError = err instanceof Error ? err.message : String(err);
-        });
-    } else {
-      void recordingStart(cam.id)
-        .then((ev) => {
-          this.recordingByCamera = { ...this.recordingByCamera, [cam.id]: ev };
-        })
-        .catch((err) => {
-          this.captureError = err instanceof Error ? err.message : String(err);
-        });
-    }
+    const op = isRec ? recordingStop(cam.id) : recordingStart(cam.id);
+    void op
+      .then((ev) => {
+        this.recordingByCamera = { ...this.recordingByCamera, [cam.id]: ev };
+      })
+      .catch((err) => {
+        this.captureError = err instanceof Error ? err.message : String(err);
+      })
+      .finally(() => {
+        this.recordingPending.delete(cam.id);
+      });
   }
 
   private captureVideoFrameDataUrl(cameraId: string, replayMode: boolean): string | null {

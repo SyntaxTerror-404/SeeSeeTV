@@ -46,6 +46,7 @@ pub struct RecorderManager {
 }
 
 type TickEmitter = Arc<dyn Fn(RecordingTickEvent) + Send + Sync>;
+type FinishedCallback = Arc<dyn Fn(String) + Send + Sync>;
 
 impl RecorderManager {
     pub fn new(db: Arc<Database>) -> Self {
@@ -63,7 +64,7 @@ impl RecorderManager {
     pub async fn start(
         &self,
         app: &AppHandle,
-        media: &MediaManager,
+        media: Arc<MediaManager>,
         camera_id: &str,
     ) -> Result<RecordingTickEvent, AppError> {
         let camera = self
@@ -78,10 +79,27 @@ impl RecorderManager {
         let emit: TickEmitter = Arc::new(move |ev| {
             let _ = app_for_emit.emit("recording:tick", ev);
         });
-        self.start_with_bus(camera_id, &camera.name, root, template, bus, emit)
-            .await
+        let app_for_cleanup = app.clone();
+        let on_finished: FinishedCallback = Arc::new(move |cam_id| {
+            let app_c = app_for_cleanup.clone();
+            let media_c = Arc::clone(&media);
+            tokio::spawn(async move {
+                media_c.stop_if_unused(&app_c, &cam_id).await;
+            });
+        });
+        self.start_with_bus(
+            camera_id,
+            &camera.name,
+            root,
+            template,
+            bus,
+            emit,
+            Some(on_finished),
+        )
+        .await
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn start_with_bus(
         &self,
         camera_id: &str,
@@ -90,14 +108,14 @@ impl RecorderManager {
         template: Option<String>,
         bus: Arc<MediaBus>,
         emit: TickEmitter,
+        on_finished: Option<FinishedCallback>,
     ) -> Result<RecordingTickEvent, AppError> {
-        {
-            let guard = self.active.lock().await;
-            if guard.contains_key(camera_id) {
-                return Err(AppError::Validation(
-                    "Recording is already active for this camera".into(),
-                ));
-            }
+        // Hold active lock across check, file creation, spawn, and insert so a fast exit cannot race remove before insert.
+        let mut guard = self.active.lock().await;
+        if guard.contains_key(camera_id) {
+            return Err(AppError::Validation(
+                "Recording is already active for this camera".into(),
+            ));
         }
 
         let (path, file) =
@@ -132,14 +150,21 @@ impl RecorderManager {
                 stop_rx,
             )
             .await;
-            let mut guard = active_map.lock().await;
-            if guard.get(&cam_id_clone).is_some_and(|r| r.rec_id == rec_id) {
-                guard.remove(&cam_id_clone);
+            let mut active_guard = active_map.lock().await;
+            if active_guard
+                .get(&cam_id_clone)
+                .is_some_and(|r| r.rec_id == rec_id)
+            {
+                active_guard.remove(&cam_id_clone);
+            }
+            drop(active_guard);
+            if let Some(cb) = on_finished {
+                cb(cam_id_clone);
             }
             res
         });
 
-        self.active.lock().await.insert(
+        guard.insert(
             camera_id.to_string(),
             ActiveRecording {
                 rec_id,
@@ -444,7 +469,7 @@ mod tests {
         let (events, emit) = collect_emitter();
 
         let initial = recorder
-            .start_with_bus("cam-1", "Porch", dir.clone(), None, Arc::clone(&bus), emit)
+            .start_with_bus("cam-1", "Porch", dir.clone(), None, Arc::clone(&bus), emit, None)
             .await
             .unwrap();
         assert!(recorder.is_recording("cam-1").await);
@@ -487,7 +512,7 @@ mod tests {
         let (_events, emit) = collect_emitter();
 
         let first = recorder
-            .start_with_bus("cam-1", "Porch", dir.clone(), None, Arc::clone(&bus), emit)
+            .start_with_bus("cam-1", "Porch", dir.clone(), None, Arc::clone(&bus), emit, None)
             .await
             .unwrap();
         tokio::task::yield_now().await;
@@ -519,6 +544,38 @@ mod tests {
         let second_bytes = std::fs::read(&final_tick.file_path).unwrap();
         assert!(second_bytes.windows(4).any(|w| w == b"moov"));
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn concurrent_start_for_same_camera_allows_only_one_recording() {
+        let dir = std::env::temp_dir().join(format!("seeseetv-rec-race-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = Arc::new(Database::open_in_memory().unwrap());
+        let recorder = Arc::new(RecorderManager::new(db));
+        let bus = Arc::new(MediaBus::new());
+        let (_events, emit) = collect_emitter();
+
+        let (r1, r2) = tokio::join!(
+            recorder.start_with_bus(
+                "cam-1",
+                "Porch",
+                dir.clone(),
+                None,
+                Arc::clone(&bus),
+                Arc::clone(&emit),
+                None
+            ),
+            recorder.start_with_bus("cam-1", "Porch", dir.clone(), None, bus, emit, None),
+        );
+
+        let ok_count = usize::from(r1.is_ok()) + usize::from(r2.is_ok());
+        let err_count = usize::from(matches!(r1, Err(AppError::Validation(_))))
+            + usize::from(matches!(r2, Err(AppError::Validation(_))));
+        assert_eq!(ok_count, 1);
+        assert_eq!(err_count, 1);
+
+        let _ = recorder.stop("cam-1").await;
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -11,7 +11,7 @@ pub struct AppState {
     pub db: Arc<Database>,
     pub credentials: Arc<dyn CredentialStore>,
     pub host_hevc_supported: Arc<AtomicBool>,
-    pub media: MediaManager,
+    pub media: Arc<MediaManager>,
     pub backchannel: BackchannelManager,
     pub recorder: RecorderManager,
     pub replay: ReplayManager,
@@ -23,11 +23,11 @@ pub struct AppState {
 impl AppState {
     pub fn new(db: Arc<Database>, credentials: Arc<dyn CredentialStore>) -> Self {
         let host_hevc_supported = Arc::new(AtomicBool::new(true));
-        let media = MediaManager::new(
+        let media = Arc::new(MediaManager::new(
             Arc::clone(&db),
             Arc::clone(&credentials),
             Arc::clone(&host_hevc_supported),
-        );
+        ));
         let backchannel = BackchannelManager::new(Arc::clone(&db), Arc::clone(&credentials));
         let recorder = RecorderManager::new(Arc::clone(&db));
         let onvif = Arc::new(OnvifClientContext::new(

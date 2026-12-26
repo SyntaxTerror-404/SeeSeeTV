@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use tauri::{AppHandle, State};
 
 use crate::error::AppError;
@@ -52,13 +54,19 @@ pub async fn recording_start(
     state: State<'_, AppState>,
     camera_id: String,
 ) -> Result<RecordingTickEvent, AppError> {
-    state.recorder.start(&app, &state.media, &camera_id).await
+    state
+        .recorder
+        .start(&app, Arc::clone(&state.media), &camera_id)
+        .await
 }
 
 #[tauri::command]
 pub async fn recording_stop(
+    app: AppHandle,
     state: State<'_, AppState>,
     camera_id: String,
 ) -> Result<RecordingTickEvent, AppError> {
-    state.recorder.stop(&camera_id).await
+    let res = state.recorder.stop(&camera_id).await;
+    state.media.stop_if_unused(&app, &camera_id).await;
+    res
 }

@@ -133,6 +133,8 @@ impl BackchannelManager {
         let enc_clone = encoding_name.clone();
         let sessions_ref = Arc::clone(&self.sessions);
         let cam_id_clone = camera_id.to_string();
+        // Hold sessions lock across spawn and insert so immediate exit cannot race remove before insert.
+        let mut guard = self.sessions.lock().await;
         let task = tokio::spawn(async move {
             run_backchannel_loop(
                 session,
@@ -143,16 +145,16 @@ impl BackchannelManager {
                 stop_rx,
             )
             .await;
-            let mut guard = sessions_ref.lock().await;
-            if guard
+            let mut active_guard = sessions_ref.lock().await;
+            if active_guard
                 .get(&cam_id_clone)
                 .is_some_and(|s| s.session_id == session_id)
             {
-                guard.remove(&cam_id_clone);
+                active_guard.remove(&cam_id_clone);
             }
         });
 
-        self.sessions.lock().await.insert(
+        guard.insert(
             camera_id.to_string(),
             ActiveBackchannel {
                 session_id,
@@ -161,6 +163,7 @@ impl BackchannelManager {
                 task,
             },
         );
+        drop(guard);
 
         Ok(TalkbackSessionDto {
             camera_id: camera_id.to_string(),
