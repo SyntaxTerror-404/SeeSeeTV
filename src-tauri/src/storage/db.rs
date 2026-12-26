@@ -159,11 +159,63 @@ impl Database {
 
         let mut cameras = Vec::new();
         for row in rows {
-            let mut cam = row.map_err(|e| AppError::Storage(e.to_string()))?;
-            cam.profiles = Self::load_profiles(&conn, &cam.id)?;
-            cameras.push(cam);
+            cameras.push(row.map_err(|e| AppError::Storage(e.to_string()))?);
+        }
+        drop(stmt);
+
+        if cameras.is_empty() {
+            return Ok(cameras);
+        }
+
+        let mut profiles_by_cam: std::collections::HashMap<String, Vec<CameraProfileDto>> =
+            std::collections::HashMap::new();
+        let mut p_stmt = conn
+            .prepare(
+                "SELECT camera_id, token, name, codec, width, height, fps, rtsp_uri
+                 FROM camera_profiles
+                 ORDER BY width DESC, height DESC, token ASC",
+            )
+            .map_err(|e| AppError::Storage(e.to_string()))?;
+        let p_rows = p_stmt
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    CameraProfileDto {
+                        token: row.get(1)?,
+                        name: row.get(2)?,
+                        codec: row.get(3)?,
+                        width: row.get::<_, i64>(4)?.max(0) as u32,
+                        height: row.get::<_, i64>(5)?.max(0) as u32,
+                        fps: row.get::<_, f64>(6)? as f32,
+                        rtsp_uri: row.get(7)?,
+                    },
+                ))
+            })
+            .map_err(|e| AppError::Storage(e.to_string()))?;
+        for row in p_rows {
+            let (cam_id, profile) = row.map_err(|e| AppError::Storage(e.to_string()))?;
+            profiles_by_cam.entry(cam_id).or_default().push(profile);
+        }
+
+        for cam in &mut cameras {
+            if let Some(profiles) = profiles_by_cam.remove(&cam.id) {
+                cam.profiles = profiles;
+            }
         }
         Ok(cameras)
+    }
+
+    pub fn next_camera_sort_order(&self) -> Result<i32, AppError> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| AppError::Storage("Database mutex poisoned".into()))?;
+        conn.query_row(
+            "SELECT COALESCE(MAX(sort_order), -1) + 1 FROM cameras",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(|e| AppError::Storage(e.to_string()))
     }
 
     pub fn get_camera(&self, id: &str) -> Result<Option<CameraRecordDto>, AppError> {
@@ -270,13 +322,22 @@ impl Database {
     }
 
     pub fn delete_camera(&self, id: &str) -> Result<bool, AppError> {
-        let conn = self
+        let mut conn = self
             .conn
             .lock()
             .map_err(|_| AppError::Storage("Database mutex poisoned".into()))?;
-        let affected = conn
+        let tx = conn
+            .transaction()
+            .map_err(|e| AppError::Storage(e.to_string()))?;
+        let affected = tx
             .execute("DELETE FROM cameras WHERE id = ?1", params![id])
             .map_err(|e| AppError::Storage(e.to_string()))?;
+        tx.execute(
+            "DELETE FROM app_settings WHERE key = ?1",
+            params![format!("camera_audio:{id}")],
+        )
+        .map_err(|e| AppError::Storage(e.to_string()))?;
+        tx.commit().map_err(|e| AppError::Storage(e.to_string()))?;
         Ok(affected > 0)
     }
 
@@ -886,5 +947,20 @@ mod tests {
         db.delete_camera("cam-1").unwrap();
         assert!(db.list_ptz_presets("cam-1").unwrap().is_empty());
         assert!(db.list_ptz_tours("cam-1").unwrap().is_empty());
+    }
+
+    #[test]
+    fn delete_camera_removes_audio_setting_and_sort_order_does_not_collide() {
+        let db = Database::open_in_memory().unwrap();
+        assert_eq!(db.next_camera_sort_order().unwrap(), 0);
+        db.upsert_camera(&sample_camera("cam-1", "One", 0)).unwrap();
+        db.upsert_camera(&sample_camera("cam-2", "Two", 1)).unwrap();
+        db.upsert_camera(&sample_camera("cam-3", "Three", 2)).unwrap();
+        db.set_setting("camera_audio:cam-2", r#"{"muted":true,"volume":40}"#)
+            .unwrap();
+
+        assert!(db.delete_camera("cam-2").unwrap());
+        assert!(db.get_setting("camera_audio:cam-2").unwrap().is_none());
+        assert_eq!(db.next_camera_sort_order().unwrap(), 3);
     }
 }

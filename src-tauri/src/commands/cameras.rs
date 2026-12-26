@@ -76,12 +76,13 @@ pub fn save_camera_with_stores(
 
     let sort_order = match input.sort_order {
         Some(order) => order,
-        None => existing
-            .as_ref()
-            .map(|c| c.sort_order)
-            .unwrap_or_else(|| db.list_cameras().map(|v| v.len() as i32).unwrap_or(0)),
+        None => match existing.as_ref() {
+            Some(c) => c.sort_order,
+            None => db.next_camera_sort_order()?,
+        },
     };
 
+    let is_new = existing.is_none();
     let created_at = existing
         .map(|c| c.created_at)
         .unwrap_or_else(|| Utc::now().to_rfc3339());
@@ -103,11 +104,27 @@ pub fn save_camera_with_stores(
         created_at,
     };
 
-    let saved = db.upsert_camera(&record)?;
-    if let Some(pw) = effective_password {
-        credentials.set_password(&saved.id, &pw)?;
+    // Write password before DB insert for new cameras so keyring failures leave no orphan DB row.
+    if is_new {
+        if let Some(ref pw) = effective_password {
+            credentials.set_password(&record.id, pw)?;
+        }
+        match db.upsert_camera(&record) {
+            Ok(saved) => Ok(saved),
+            Err(err) => {
+                if effective_password.is_some() {
+                    let _ = credentials.delete_password(&record.id);
+                }
+                Err(err)
+            }
+        }
+    } else {
+        let saved = db.upsert_camera(&record)?;
+        if let Some(pw) = effective_password {
+            credentials.set_password(&saved.id, &pw)?;
+        }
+        Ok(saved)
     }
-    Ok(saved)
 }
 
 pub fn delete_camera_with_stores(
@@ -239,5 +256,46 @@ mod tests {
         delete_camera_with_stores(&db, &creds, "cam-sec").unwrap();
         assert!(db.get_camera("cam-sec").unwrap().is_none());
         assert_eq!(creds.get_password("cam-sec").unwrap(), None);
+    }
+
+    #[test]
+    fn failing_credential_store_leaves_no_orphan_camera_in_db() {
+        use crate::error::AppError;
+
+        struct FailingCredentialStore;
+        impl CredentialStore for FailingCredentialStore {
+            fn set_password(&self, _camera_id: &str, _password: &str) -> Result<(), AppError> {
+                Err(AppError::Credential("keyring locked".into()))
+            }
+            fn get_password(&self, _camera_id: &str) -> Result<Option<String>, AppError> {
+                Ok(None)
+            }
+            fn delete_password(&self, _camera_id: &str) -> Result<(), AppError> {
+                Ok(())
+            }
+        }
+
+        let db = Database::open_in_memory().unwrap();
+        let creds = FailingCredentialStore;
+        let input = SaveCameraInput {
+            id: Some("cam-fail".into()),
+            name: "Garage".into(),
+            ip: "192.168.1.91".into(),
+            onvif_port: Some(80),
+            xaddr: None,
+            rtsp_url: Some("rtsp://192.168.1.91:554/stream1".into()),
+            username: Some("admin".into()),
+            password: Some("secret".into()),
+            transport: Some(TransportProtocol::Tcp),
+            preferred_profile_token: None,
+            substream_profile_token: None,
+            capabilities: None,
+            profiles: None,
+            sort_order: None,
+        };
+
+        let err = save_camera_with_stores(&db, &creds, input).unwrap_err();
+        assert!(matches!(err, AppError::Credential(_)));
+        assert!(db.get_camera("cam-fail").unwrap().is_none());
     }
 }
