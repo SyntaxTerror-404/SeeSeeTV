@@ -39,9 +39,11 @@
   function onScrubKeydown(e: KeyboardEvent) {
     if (e.key === 'ArrowLeft') {
       e.preventDefault();
+      e.stopPropagation();
       app.stepPlaybackSeconds(-10);
     } else if (e.key === 'ArrowRight') {
       e.preventDefault();
+      e.stopPropagation();
       app.stepPlaybackSeconds(10);
     }
   }

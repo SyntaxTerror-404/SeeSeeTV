@@ -390,51 +390,65 @@ impl PtzController {
             return self.stop(camera_id, on_tour_event).await;
         }
 
-        // Manual PTZ immediately cancels any active patrol tour
-        {
+        // Claim move_generation before awaiting the network call so an interleaved stop() wins.
+        let gen_id = {
             let mut guard = self.states.lock().await;
             let state = guard.entry(camera_id.to_string()).or_default();
             Self::cancel_tour_locked(camera_id, state, &on_tour_event);
-        }
+            state.move_generation = state.move_generation.saturating_add(1);
+            if let Some(prev) = state.deadman_task.take() {
+                prev.abort();
+            }
+            state.move_generation
+        };
 
         self.transport
             .continuous_move(camera_id, pan, tilt, zoom)
             .await?;
 
-        let mut guard = self.states.lock().await;
-        let state = guard.entry(camera_id.to_string()).or_default();
-        state.move_generation = state.move_generation.saturating_add(1);
-        let gen_id = state.move_generation;
-        state.moving = true;
-        if let Some(prev) = state.deadman_task.take() {
-            prev.abort();
-        }
-
-        let transport = Arc::clone(&self.transport);
-        let states = Arc::clone(&self.states);
-        let cam_id = camera_id.to_string();
-        let timeout = self.deadman_timeout;
-
-        state.deadman_task = Some(tokio::spawn(async move {
-            tokio::time::sleep(timeout).await;
-            let should_stop = {
-                let mut g = states.lock().await;
-                if let Some(st) = g.get_mut(&cam_id) {
-                    if st.move_generation == gen_id && st.moving {
-                        st.moving = false;
-                        st.deadman_task = None;
-                        true
-                    } else {
-                        false
-                    }
-                } else {
-                    false
+        let should_compensating_stop = {
+            let mut guard = self.states.lock().await;
+            let state = guard.entry(camera_id.to_string()).or_default();
+            if state.move_generation != gen_id {
+                !state.moving
+            } else {
+                state.moving = true;
+                if let Some(prev) = state.deadman_task.take() {
+                    prev.abort();
                 }
-            };
-            if should_stop {
-                let _ = transport.stop(&cam_id).await;
+
+                let transport = Arc::clone(&self.transport);
+                let states = Arc::clone(&self.states);
+                let cam_id = camera_id.to_string();
+                let timeout = self.deadman_timeout;
+
+                state.deadman_task = Some(tokio::spawn(async move {
+                    tokio::time::sleep(timeout).await;
+                    let should_stop = {
+                        let mut g = states.lock().await;
+                        if let Some(st) = g.get_mut(&cam_id) {
+                            if st.move_generation == gen_id && st.moving {
+                                st.moving = false;
+                                st.deadman_task = None;
+                                true
+                            } else {
+                                false
+                            }
+                        } else {
+                            false
+                        }
+                    };
+                    if should_stop {
+                        let _ = transport.stop(&cam_id).await;
+                    }
+                }));
+                false
             }
-        }));
+        };
+
+        if should_compensating_stop {
+            let _ = self.transport.stop(camera_id).await;
+        }
 
         Ok(())
     }
@@ -513,22 +527,46 @@ impl PtzController {
 
         let handle = tokio::spawn(async move {
             let mut idx = 0usize;
+            let mut consecutive_failures = 0u32;
             loop {
                 if *stop_rx.borrow() {
                     break;
                 }
                 let (preset_id, onvif_token, dwell_secs, speed) = &steps[idx % steps.len()];
-                if transport
+                match transport
                     .goto_preset(&cam_id, onvif_token, Some(*speed))
                     .await
-                    .is_ok()
                 {
-                    cb(PtzTourStateEvent {
-                        camera_id: cam_id.clone(),
-                        tour_id: Some(tid.clone()),
-                        active: true,
-                        current_preset_id: Some(preset_id.clone()),
-                    });
+                    Ok(()) => {
+                        consecutive_failures = 0;
+                        cb(PtzTourStateEvent {
+                            camera_id: cam_id.clone(),
+                            tour_id: Some(tid.clone()),
+                            active: true,
+                            current_preset_id: Some(preset_id.clone()),
+                        });
+                    }
+                    Err(AppError::Auth(_)) => {
+                        cb(PtzTourStateEvent {
+                            camera_id: cam_id.clone(),
+                            tour_id: None,
+                            active: false,
+                            current_preset_id: None,
+                        });
+                        break;
+                    }
+                    Err(_) => {
+                        consecutive_failures = consecutive_failures.saturating_add(1);
+                        if consecutive_failures >= 3 {
+                            cb(PtzTourStateEvent {
+                                camera_id: cam_id.clone(),
+                                tour_id: None,
+                                active: false,
+                                current_preset_id: None,
+                            });
+                            break;
+                        }
+                    }
                 }
 
                 let dwell = Duration::from_secs((*dwell_secs).max(1));
@@ -1003,5 +1041,176 @@ mod tests {
             .any(|c| matches!(c, MockCall::Stop(id) if id == "cam-2")));
         assert!(!controller.states.lock().await.contains_key("cam-1"));
         assert!(controller.states.lock().await.contains_key("cam-2"));
+    }
+
+    #[tokio::test]
+    async fn stop_during_in_flight_move_prevents_rearming_and_stops_motor() {
+        struct DelayedMoveTransport {
+            move_started: Notify,
+            release_move: Notify,
+            calls: Mutex<Vec<MockCall>>,
+        }
+
+        impl PtzTransport for DelayedMoveTransport {
+            fn continuous_move<'a>(
+                &'a self,
+                camera_id: &'a str,
+                pan: f32,
+                tilt: f32,
+                zoom: f32,
+            ) -> Pin<Box<dyn Future<Output = Result<(), AppError>> + Send + 'a>> {
+                Box::pin(async move {
+                    self.calls
+                        .lock()
+                        .unwrap()
+                        .push(MockCall::Move(camera_id.into(), pan, tilt, zoom));
+                    self.move_started.notify_waiters();
+                    self.release_move.notified().await;
+                    Ok(())
+                })
+            }
+
+            fn stop<'a>(
+                &'a self,
+                camera_id: &'a str,
+            ) -> Pin<Box<dyn Future<Output = Result<(), AppError>> + Send + 'a>> {
+                Box::pin(async move {
+                    self.calls
+                        .lock()
+                        .unwrap()
+                        .push(MockCall::Stop(camera_id.into()));
+                    Ok(())
+                })
+            }
+
+            fn goto_preset<'a>(
+                &'a self,
+                _camera_id: &'a str,
+                _preset_token: &'a str,
+                _speed: Option<f32>,
+            ) -> Pin<Box<dyn Future<Output = Result<(), AppError>> + Send + 'a>> {
+                Box::pin(async { Ok(()) })
+            }
+        }
+
+        let transport = Arc::new(DelayedMoveTransport {
+            move_started: Notify::new(),
+            release_move: Notify::new(),
+            calls: Mutex::new(Vec::new()),
+        });
+        let controller = Arc::new(PtzController::new(Arc::clone(&transport) as Arc<dyn PtzTransport>));
+        let (_events, cb) = event_collector();
+
+        let ctrl_move = Arc::clone(&controller);
+        let cb_move = Arc::clone(&cb);
+        let started = transport.move_started.notified();
+        let move_task = tokio::spawn(async move {
+            ctrl_move
+                .move_continuous("cam-1", 0.5, 0.0, 0.0, cb_move)
+                .await
+        });
+        started.await;
+
+        controller.stop("cam-1", cb).await.unwrap();
+        transport.release_move.notify_waiters();
+        move_task.await.unwrap().unwrap();
+
+        let st = controller.states.lock().await;
+        assert!(!st.get("cam-1").unwrap().moving);
+        assert!(st.get("cam-1").unwrap().deadman_task.is_none());
+        drop(st);
+
+        let calls = transport.calls.lock().unwrap();
+        assert_eq!(
+            calls
+                .iter()
+                .filter(|c| matches!(c, MockCall::Stop(id) if id == "cam-1"))
+                .count(),
+            2
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn tour_stops_and_emits_inactive_on_auth_or_repeated_failures() {
+        struct FailingTourTransport {
+            err: AppError,
+            attempts: Mutex<u32>,
+        }
+
+        impl PtzTransport for FailingTourTransport {
+            fn continuous_move<'a>(
+                &'a self,
+                _camera_id: &'a str,
+                _pan: f32,
+                _tilt: f32,
+                _zoom: f32,
+            ) -> Pin<Box<dyn Future<Output = Result<(), AppError>> + Send + 'a>> {
+                Box::pin(async { Ok(()) })
+            }
+
+            fn stop<'a>(
+                &'a self,
+                _camera_id: &'a str,
+            ) -> Pin<Box<dyn Future<Output = Result<(), AppError>> + Send + 'a>> {
+                Box::pin(async { Ok(()) })
+            }
+
+            fn goto_preset<'a>(
+                &'a self,
+                _camera_id: &'a str,
+                _preset_token: &'a str,
+                _speed: Option<f32>,
+            ) -> Pin<Box<dyn Future<Output = Result<(), AppError>> + Send + 'a>> {
+                Box::pin(async move {
+                    *self.attempts.lock().unwrap() += 1;
+                    Err(self.err.clone())
+                })
+            }
+        }
+
+        // Auth error stops immediately after 1 attempt
+        let auth_t = Arc::new(FailingTourTransport {
+            err: AppError::Auth("401".into()),
+            attempts: Mutex::new(0),
+        });
+        let auth_ctrl = PtzController::new(Arc::clone(&auth_t) as Arc<dyn PtzTransport>);
+        let (auth_evs, auth_cb) = event_collector();
+        auth_ctrl
+            .start_tour(
+                "cam-1",
+                "t1",
+                vec![("p1".into(), "tok_1".into(), 1, 0.5)],
+                auth_cb,
+            )
+            .await
+            .unwrap();
+        tokio::task::yield_now().await;
+        tokio::time::advance(Duration::from_secs(5)).await;
+        tokio::task::yield_now().await;
+        assert_eq!(*auth_t.attempts.lock().unwrap(), 1);
+        assert!(auth_evs.lock().unwrap().iter().any(|e| !e.active));
+
+        // Transient errors stop after 3 consecutive failures
+        let net_t = Arc::new(FailingTourTransport {
+            err: AppError::Network("timeout".into()),
+            attempts: Mutex::new(0),
+        });
+        let net_ctrl = PtzController::new(Arc::clone(&net_t) as Arc<dyn PtzTransport>);
+        let (net_evs, net_cb) = event_collector();
+        net_ctrl
+            .start_tour(
+                "cam-1",
+                "t2",
+                vec![("p1".into(), "tok_1".into(), 1, 0.5)],
+                net_cb,
+            )
+            .await
+            .unwrap();
+        for _ in 0..6 {
+            tokio::task::yield_now().await;
+            tokio::time::advance(Duration::from_secs(1)).await;
+        }
+        assert_eq!(*net_t.attempts.lock().unwrap(), 3);
+        assert!(net_evs.lock().unwrap().iter().any(|e| !e.active));
     }
 }

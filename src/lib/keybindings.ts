@@ -120,6 +120,13 @@ export function formatBinding(binding: string): string {
   return [...mods, keyLabel].join(' + ');
 }
 
+function codeMatches(e: KeyboardEvent, expectedCode: string): boolean {
+  if (e.code === expectedCode) return true;
+  if (expectedCode === 'Equal' && (e.key === '=' || e.key === '+')) return true;
+  if (expectedCode === 'Minus' && (e.key === '-' || e.key === '_')) return true;
+  return false;
+}
+
 export function matchesBinding(e: KeyboardEvent, binding: string): boolean {
   const parts = binding.split('+').filter(Boolean);
   if (parts.length === 0) return false;
@@ -128,13 +135,30 @@ export function matchesBinding(e: KeyboardEvent, binding: string): boolean {
 
   if (e.ctrlKey !== mods.has('Ctrl')) return false;
   if (e.altKey !== mods.has('Alt')) return false;
-  if (e.shiftKey !== mods.has('Shift')) return false;
   if (e.metaKey) return false;
 
-  if (e.code === expectedCode) return true;
-  if (expectedCode === 'Equal' && (e.key === '=' || e.key === '+')) return true;
-  if (expectedCode === 'Minus' && (e.key === '-' || e.key === '_')) return true;
-  return false;
+  const isShiftAlias =
+    (expectedCode === 'Equal' && (e.key === '=' || e.key === '+')) ||
+    (expectedCode === 'Minus' && (e.key === '-' || e.key === '_'));
+  if (!isShiftAlias && e.shiftKey !== mods.has('Shift')) return false;
+
+  return codeMatches(e, expectedCode);
+}
+
+/** Matches a binding on keyup regardless of whether modifier keys are still held. */
+export function matchesBindingCode(e: KeyboardEvent, binding: string): boolean {
+  const parts = binding.split('+').filter(Boolean);
+  if (parts.length === 0) return false;
+  return codeMatches(e, parts[parts.length - 1]);
+}
+
+export function bindingUsesModifier(e: KeyboardEvent, binding: string): boolean {
+  const parts = binding.split('+').filter(Boolean);
+  return (
+    (parts.includes('Ctrl') && e.key === 'Control') ||
+    (parts.includes('Alt') && e.key === 'Alt') ||
+    (parts.includes('Shift') && e.key === 'Shift')
+  );
 }
 
 export function serializeEventToBinding(e: KeyboardEvent): string | null {

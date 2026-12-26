@@ -8,7 +8,11 @@
   import ProfileGDrawer from './lib/components/playback/ProfileGDrawer.svelte';
   import AddCameraModal from './lib/components/modals/AddCameraModal.svelte';
   import SettingsModal from './lib/components/modals/SettingsModal.svelte';
-  import { matchesBinding } from './lib/keybindings';
+  import {
+    bindingUsesModifier,
+    matchesBinding,
+    matchesBindingCode
+  } from './lib/keybindings';
   import { app } from './lib/stores/app.svelte';
 
   const heldPtzKeys = new Set<string>();
@@ -28,6 +32,24 @@
     if (matchesBinding(e, app.keybindings.zoomIn)) return 'zoom_in';
     if (matchesBinding(e, app.keybindings.zoomOut)) return 'zoom_out';
     return null;
+  }
+
+  function ptzKeysForKeyup(e: KeyboardEvent): string[] {
+    const checks: [string, string, string][] = [
+      ['up', 'ArrowUp', app.keybindings.ptzUp],
+      ['down', 'ArrowDown', app.keybindings.ptzDown],
+      ['left', 'ArrowLeft', app.keybindings.ptzLeft],
+      ['right', 'ArrowRight', app.keybindings.ptzRight],
+      ['zoom_in', '', app.keybindings.zoomIn],
+      ['zoom_out', '', app.keybindings.zoomOut]
+    ];
+    const released: string[] = [];
+    for (const [id, arrow, binding] of checks) {
+      if ((arrow && e.key === arrow) || matchesBindingCode(e, binding) || bindingUsesModifier(e, binding)) {
+        released.push(id);
+      }
+    }
+    return released;
   }
 
   function syncPtzFromHeldKeys() {
@@ -151,12 +173,7 @@
       return;
     }
 
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
-
-    if (e.key >= '1' && e.key <= '9') {
-      void app.gotoPreset(Number(e.key));
-      return;
-    }
+    if (app.mode !== 'live') return;
 
     const ptzKey = ptzKeyId(e);
     if (ptzKey) {
@@ -165,27 +182,33 @@
         heldPtzKeys.add(ptzKey);
         syncPtzFromHeldKeys();
       }
+      return;
+    }
+
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+    if (e.key >= '1' && e.key <= '9') {
+      void app.gotoPreset(Number(e.key));
     }
   }
 
   function handleKeyup(e: KeyboardEvent) {
     if (app.talkMode === 'ptt') {
-      const parts = app.keybindings.talk.split('+').filter(Boolean);
-      const releasedTalkModifier =
-        (parts.includes('Ctrl') && e.key === 'Control') ||
-        (parts.includes('Alt') && e.key === 'Alt') ||
-        (parts.includes('Shift') && e.key === 'Shift');
       if (
-        matchesBinding(e, app.keybindings.talk) ||
-        e.code === parts[parts.length - 1] ||
-        releasedTalkModifier
+        matchesBindingCode(e, app.keybindings.talk) ||
+        bindingUsesModifier(e, app.keybindings.talk)
       ) {
         app.stopTalk();
       }
     }
-    const ptzKey = ptzKeyId(e);
-    if (ptzKey && heldPtzKeys.has(ptzKey)) {
-      heldPtzKeys.delete(ptzKey);
+    const released = ptzKeysForKeyup(e);
+    let changed = false;
+    for (const id of released) {
+      if (heldPtzKeys.delete(id)) {
+        changed = true;
+      }
+    }
+    if (changed) {
       syncPtzFromHeldKeys();
     }
   }

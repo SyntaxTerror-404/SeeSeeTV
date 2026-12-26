@@ -1,9 +1,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  bindingUsesModifier,
   DEFAULT_KEYBINDINGS,
   formatBinding,
   matchesBinding,
+  matchesBindingCode,
   normalizeKeybindings,
   serializeEventToBinding
 } from '../src/lib/keybindings.ts';
@@ -47,7 +49,12 @@ describe('keybindings', () => {
     assert.equal(matchesBinding(kbEvent({ code: 'KeyS', ctrlKey: true }), 'Ctrl+KeyS'), true);
     assert.equal(matchesBinding(kbEvent({ code: 'KeyS', metaKey: true }), 'KeyS'), false);
     assert.equal(matchesBinding(kbEvent({ code: 'NumpadAdd', key: '+' }), 'Equal'), true);
+    assert.equal(matchesBinding(kbEvent({ code: 'Equal', key: '+', shiftKey: true }), 'Equal'), true);
     assert.equal(matchesBinding(kbEvent({ code: 'IntlRo', key: '_' }), 'Minus'), true);
+    assert.equal(matchesBinding(kbEvent({ code: 'Minus', key: '_', shiftKey: true }), 'Minus'), true);
+    assert.equal(matchesBindingCode(kbEvent({ code: 'KeyW', shiftKey: true }), 'KeyW'), true);
+    assert.equal(bindingUsesModifier(kbEvent({ key: 'Control' }), 'Ctrl+KeyW'), true);
+    assert.equal(bindingUsesModifier(kbEvent({ key: 'Shift' }), 'KeyW'), false);
   });
 
   it('serializes bindings and blocks reserved or meta-modified keys', () => {
