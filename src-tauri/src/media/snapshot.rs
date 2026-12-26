@@ -47,9 +47,9 @@ fn detect_image_ext(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
-pub(crate) fn validate_camera_host_url(
+pub(crate) fn validate_allowed_host_url(
     raw_uri: &str,
-    camera: &CameraRecordDto,
+    allowed_hosts: &[String],
     allowed_schemes: &[&str],
 ) -> Result<Url, AppError> {
     let clean = strip_url_credentials(raw_uri)?;
@@ -67,6 +67,21 @@ pub(crate) fn validate_camera_host_url(
         .host_str()
         .ok_or_else(|| AppError::Validation("Camera URI missing host".into()))?;
 
+    let host_lower = target_host.to_ascii_lowercase();
+    if !allowed_hosts.iter().any(|h| h == &host_lower) {
+        return Err(AppError::Validation(format!(
+            "Camera URI host '{target_host}' does not match configured camera host"
+        )));
+    }
+
+    Ok(url)
+}
+
+pub(crate) fn validate_camera_host_url(
+    raw_uri: &str,
+    camera: &CameraRecordDto,
+    allowed_schemes: &[&str],
+) -> Result<Url, AppError> {
     let mut allowed_hosts: Vec<String> = Vec::new();
     if !camera.ip.trim().is_empty() {
         allowed_hosts.push(camera.ip.trim().to_ascii_lowercase());
@@ -78,15 +93,7 @@ pub(crate) fn validate_camera_host_url(
             }
         }
     }
-
-    let host_lower = target_host.to_ascii_lowercase();
-    if !allowed_hosts.iter().any(|h| h == &host_lower) {
-        return Err(AppError::Validation(format!(
-            "Camera URI host '{target_host}' does not match configured camera host"
-        )));
-    }
-
-    Ok(url)
+    validate_allowed_host_url(raw_uri, &allowed_hosts, allowed_schemes)
 }
 
 fn validate_snapshot_url_for_camera(raw_uri: &str, camera: &CameraRecordDto) -> Result<Url, AppError> {
@@ -112,9 +119,14 @@ async fn fetch_onvif_snapshot_bytes(
         .ok_or_else(|| AppError::Onvif("Camera has no media profile for snapshot".into()))?;
 
     let auth = onvif.auth_header_for_camera(camera).await?;
-    let snap_uri =
-        onvif_media::get_snapshot_uri(&onvif.soap, media_xaddr, auth.as_deref(), profile_token)
-            .await?;
+    let snap_uri = onvif_media::get_snapshot_uri(
+        &onvif.soap,
+        media_xaddr,
+        auth.as_deref(),
+        profile_token,
+        camera.capabilities.is_media2,
+    )
+    .await?;
     let clean = strip_url_credentials(&snap_uri)?;
     let url = validate_snapshot_url_for_camera(&clean.sanitized, camera)?;
 

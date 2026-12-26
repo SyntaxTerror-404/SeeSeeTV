@@ -38,6 +38,8 @@ pub struct CameraCapabilitiesDto {
     pub search_xaddr: Option<String>,
     #[serde(default)]
     pub video_source_token: Option<String>,
+    #[serde(default)]
+    pub is_media2: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

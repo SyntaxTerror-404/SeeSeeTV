@@ -134,7 +134,9 @@ pub async fn save_camera(
     state: State<'_, AppState>,
     input: SaveCameraInput,
 ) -> Result<CameraRecordDto, AppError> {
-    save_camera_with_stores(&state.db, state.credentials.as_ref(), input)
+    let saved = save_camera_with_stores(&state.db, state.credentials.as_ref(), input)?;
+    state.onvif.evict_camera_cache(&saved.id).await;
+    Ok(saved)
 }
 
 #[tauri::command]

@@ -8,9 +8,14 @@ use crate::onvif::soap::{
 };
 
 const SOAP_GET_PROFILES_ACTION: &str = "http://www.onvif.org/ver10/media/wsdl/GetProfiles";
+const SOAP_MEDIA2_GET_PROFILES_ACTION: &str = "http://www.onvif.org/ver20/media/wsdl/GetProfiles";
 const SOAP_GET_STREAM_URI_ACTION: &str = "http://www.onvif.org/ver10/media/wsdl/GetStreamUri";
+const SOAP_MEDIA2_GET_STREAM_URI_ACTION: &str =
+    "http://www.onvif.org/ver20/media/wsdl/GetStreamUri";
 const SOAP_GET_SNAPSHOT_URI_ACTION: &str =
     "http://www.onvif.org/ver10/media/wsdl/GetSnapshotUri";
+const SOAP_MEDIA2_GET_SNAPSHOT_URI_ACTION: &str =
+    "http://www.onvif.org/ver20/media/wsdl/GetSnapshotUri";
 const SOAP_GET_VIDEO_SOURCES_ACTION: &str =
     "http://www.onvif.org/ver10/media/wsdl/GetVideoSources";
 
@@ -41,14 +46,18 @@ pub async fn get_profiles(
     soap: &SoapClient,
     media_xaddr: &str,
     security_header: Option<&str>,
+    is_media2: bool,
 ) -> Result<ParsedProfiles, AppError> {
-    let xml = soap
-        .post_soap(
-            media_xaddr,
-            SOAP_GET_PROFILES_ACTION,
-            "<trt:GetProfiles/>",
-            security_header,
+    let (action, body) = if is_media2 {
+        (
+            SOAP_MEDIA2_GET_PROFILES_ACTION,
+            "<tr2:GetProfiles><tr2:Type>All</tr2:Type></tr2:GetProfiles>",
         )
+    } else {
+        (SOAP_GET_PROFILES_ACTION, "<trt:GetProfiles/>")
+    };
+    let xml = soap
+        .post_soap(media_xaddr, action, body, security_header)
         .await?;
     parse_get_profiles(&xml)
 }
@@ -69,18 +78,24 @@ pub fn parse_get_profiles(xml: &str) -> Result<ParsedProfiles, AppError> {
         let name = child_text(profile, "Name").unwrap_or(token).to_string();
 
         if video_source_token.is_none() {
-            if let Some(vsc) = find_descendant(profile, "VideoSourceConfiguration") {
+            if let Some(vsc) = find_descendant(profile, "VideoSourceConfiguration")
+                .or_else(|| find_descendant(profile, "VideoSource"))
+            {
                 if let Some(src_tok) = child_text(vsc, "SourceToken").filter(|s| !s.is_empty()) {
                     video_source_token = Some(src_tok.to_string());
                 }
             }
         }
 
-        if find_descendant(profile, "PTZConfiguration").is_some() {
+        if find_descendant(profile, "PTZConfiguration").is_some()
+            || find_descendant(profile, "PTZ").is_some()
+        {
             has_ptz = true;
         }
         if find_descendant(profile, "AudioEncoderConfiguration").is_some()
+            || find_descendant(profile, "AudioEncoder").is_some()
             || find_descendant(profile, "AudioSourceConfiguration").is_some()
+            || find_descendant(profile, "AudioSource").is_some()
         {
             has_audio = true;
         }
@@ -90,7 +105,9 @@ pub fn parse_get_profiles(xml: &str) -> Result<ParsedProfiles, AppError> {
         let mut height = 0u32;
         let mut fps = 0.0f32;
 
-        if let Some(video_cfg) = find_descendant(profile, "VideoEncoderConfiguration") {
+        if let Some(video_cfg) = find_descendant(profile, "VideoEncoderConfiguration")
+            .or_else(|| find_descendant(profile, "VideoEncoder"))
+        {
             if let Some(enc) = child_text(video_cfg, "Encoding") {
                 codec = normalize_codec(enc);
             }
@@ -160,18 +177,34 @@ pub fn parse_video_sources(xml: &str) -> Result<Vec<String>, AppError> {
     Ok(tokens)
 }
 
+pub(crate) fn build_stream_uri_body(profile_token: &str, is_media2: bool) -> String {
+    let escaped = xml_escape(profile_token);
+    if is_media2 {
+        format!(
+            r#"<tr2:GetStreamUri><tr2:Protocol>RTSP</tr2:Protocol><tr2:ProfileToken>{escaped}</tr2:ProfileToken></tr2:GetStreamUri>"#
+        )
+    } else {
+        format!(
+            r#"<trt:GetStreamUri><trt:StreamSetup><tt:Stream>RTP-Unicast</tt:Stream><tt:Transport><tt:Protocol>RTSP</tt:Protocol></tt:Transport></trt:StreamSetup><trt:ProfileToken>{escaped}</trt:ProfileToken></trt:GetStreamUri>"#
+        )
+    }
+}
+
 pub async fn get_stream_uri(
     soap: &SoapClient,
     media_xaddr: &str,
     security_header: Option<&str>,
     profile_token: &str,
+    is_media2: bool,
 ) -> Result<String, AppError> {
-    let escaped = xml_escape(profile_token);
-    let body = format!(
-        r#"<trt:GetStreamUri><trt:StreamSetup><tt:Stream>RTP-Unicast</tt:Stream><tt:Transport><tt:Protocol>RTSP</tt:Protocol></tt:Transport></trt:StreamSetup><trt:ProfileToken>{escaped}</trt:ProfileToken></trt:GetStreamUri>"#
-    );
+    let action = if is_media2 {
+        SOAP_MEDIA2_GET_STREAM_URI_ACTION
+    } else {
+        SOAP_GET_STREAM_URI_ACTION
+    };
+    let body = build_stream_uri_body(profile_token, is_media2);
     let xml = soap
-        .post_soap(media_xaddr, SOAP_GET_STREAM_URI_ACTION, &body, security_header)
+        .post_soap(media_xaddr, action, &body, security_header)
         .await?;
     parse_stream_uri(&xml)
 }
@@ -190,18 +223,22 @@ pub async fn get_snapshot_uri(
     media_xaddr: &str,
     security_header: Option<&str>,
     profile_token: &str,
+    is_media2: bool,
 ) -> Result<String, AppError> {
     let escaped = xml_escape(profile_token);
-    let body = format!(
-        r#"<trt:GetSnapshotUri><trt:ProfileToken>{escaped}</trt:ProfileToken></trt:GetSnapshotUri>"#
-    );
-    let xml = soap
-        .post_soap(
-            media_xaddr,
-            SOAP_GET_SNAPSHOT_URI_ACTION,
-            &body,
-            security_header,
+    let (action, body) = if is_media2 {
+        (
+            SOAP_MEDIA2_GET_SNAPSHOT_URI_ACTION,
+            format!(r#"<tr2:GetSnapshotUri><tr2:ProfileToken>{escaped}</tr2:ProfileToken></tr2:GetSnapshotUri>"#),
         )
+    } else {
+        (
+            SOAP_GET_SNAPSHOT_URI_ACTION,
+            format!(r#"<trt:GetSnapshotUri><trt:ProfileToken>{escaped}</trt:ProfileToken></trt:GetSnapshotUri>"#),
+        )
+    };
+    let xml = soap
+        .post_soap(media_xaddr, action, &body, security_header)
         .await?;
     parse_snapshot_uri(&xml)
 }
@@ -326,5 +363,40 @@ mod tests {
         </s:Envelope>"#;
         let uri = parse_snapshot_uri(xml).unwrap();
         assert_eq!(uri, "http://192.168.1.42/onvif-http/snapshot?Profile_1");
+    }
+
+    #[test]
+    fn parses_media2_profiles_and_builds_media2_stream_uri_body() {
+        use super::build_stream_uri_body;
+
+        let xml = r#"<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope">
+          <s:Body><tr2:GetProfilesResponse xmlns:tr2="http://www.onvif.org/ver20/media/wsdl" xmlns:tt="http://www.onvif.org/ver10/schema">
+            <tr2:Profiles token="m2_main">
+              <tr2:Name>Main</tr2:Name>
+              <tr2:Configurations>
+                <tr2:VideoSource token="vsc_1"><tt:SourceToken>vs_1</tt:SourceToken></tr2:VideoSource>
+                <tr2:VideoEncoder>
+                  <tt:Encoding>H265</tt:Encoding>
+                  <tt:Resolution><tt:Width>1920</tt:Width><tt:Height>1080</tt:Height></tt:Resolution>
+                  <tt:RateControl><tt:FrameRateLimit>20</tt:FrameRateLimit></tt:RateControl>
+                </tr2:VideoEncoder>
+                <tr2:AudioEncoder/>
+                <tr2:PTZ/>
+              </tr2:Configurations>
+            </tr2:Profiles>
+          </tr2:GetProfilesResponse></s:Body>
+        </s:Envelope>"#;
+
+        let parsed = parse_get_profiles(xml).unwrap();
+        assert!(parsed.has_ptz);
+        assert!(parsed.has_audio);
+        assert_eq!(parsed.video_source_token.as_deref(), Some("vs_1"));
+        assert_eq!(parsed.profiles.len(), 1);
+        assert_eq!(parsed.profiles[0].codec, "H265");
+
+        let body = build_stream_uri_body("m2_main", true);
+        assert!(body.contains("<tr2:GetStreamUri>"));
+        assert!(body.contains("<tr2:Protocol>RTSP</tr2:Protocol>"));
+        assert!(body.contains("<tr2:ProfileToken>m2_main</tr2:ProfileToken>"));
     }
 }

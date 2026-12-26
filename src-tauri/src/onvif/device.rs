@@ -40,10 +40,16 @@ pub struct OnvifEndpoints {
 }
 
 impl OnvifEndpoints {
+    pub fn preferred_media(&self) -> Option<(&str, bool)> {
+        if let Some(ref v1) = self.media_xaddr {
+            Some((v1.as_str(), false))
+        } else {
+            self.media2_xaddr.as_deref().map(|v2| (v2, true))
+        }
+    }
+
     pub fn preferred_media_xaddr(&self) -> Option<&str> {
-        self.media_xaddr
-            .as_deref()
-            .or(self.media2_xaddr.as_deref())
+        self.preferred_media().map(|(xaddr, _)| xaddr)
     }
 }
 

@@ -22,6 +22,7 @@ export interface CameraCapabilitiesDto {
   replayXaddr: string | null;
   searchXaddr?: string | null;
   videoSourceToken?: string | null;
+  isMedia2?: boolean;
 }
 
 export interface CameraProfileDto {

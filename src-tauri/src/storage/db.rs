@@ -659,6 +659,7 @@ mod tests {
                 replay_xaddr: None,
                 search_xaddr: None,
                 video_source_token: None,
+                is_media2: false,
             },
             profiles: vec![
                 CameraProfileDto {

@@ -150,6 +150,12 @@ pub fn parse_find_recordings(xml: &str) -> Result<String, AppError> {
         .ok_or_else(|| AppError::Onvif("Missing SearchToken in FindRecordings response".into()))
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SearchResultsPage {
+    pub recordings: Vec<RecordingInfo>,
+    pub completed: bool,
+}
+
 pub async fn get_recording_search_results(
     soap: &SoapClient,
     search_xaddr: &str,
@@ -157,7 +163,7 @@ pub async fn get_recording_search_results(
     search_token: &str,
     min_results: u32,
     max_results: u32,
-) -> Result<Vec<RecordingInfo>, AppError> {
+) -> Result<SearchResultsPage, AppError> {
     let escaped = xml_escape(search_token);
     let body = format!(
         r#"<tse:GetRecordingSearchResults><tse:SearchToken>{escaped}</tse:SearchToken><tse:MinResults>{min_results}</tse:MinResults><tse:MaxResults>{max_results}</tse:MaxResults><tse:WaitTime>PT4S</tse:WaitTime></tse:GetRecordingSearchResults>"#
@@ -173,9 +179,14 @@ pub async fn get_recording_search_results(
     parse_get_recording_search_results(&xml)
 }
 
-pub fn parse_get_recording_search_results(xml: &str) -> Result<Vec<RecordingInfo>, AppError> {
+pub fn parse_get_recording_search_results(xml: &str) -> Result<SearchResultsPage, AppError> {
     let doc = Document::parse(xml)
         .map_err(|e| AppError::Onvif(format!("Invalid GetRecordingSearchResults XML: {e}")))?;
+
+    let state_raw = child_text_recursive(doc.root_element(), "SearchState")
+        .unwrap_or("Completed")
+        .to_ascii_lowercase();
+    let completed = !matches!(state_raw.as_str(), "searching" | "queued");
 
     let mut out = Vec::new();
     for rec in find_all(doc.root_element(), "RecordingInformation") {
@@ -218,7 +229,10 @@ pub fn parse_get_recording_search_results(xml: &str) -> Result<Vec<RecordingInfo
         });
     }
 
-    Ok(out)
+    Ok(SearchResultsPage {
+        recordings: out,
+        completed,
+    })
 }
 
 pub async fn end_search(
@@ -382,13 +396,24 @@ mod tests {
             </tse:ResultList>
           </tse:GetRecordingSearchResultsResponse></s:Body>
         </s:Envelope>"#;
-        let recs = parse_get_recording_search_results(results_xml).unwrap();
+        let page = parse_get_recording_search_results(results_xml).unwrap();
+        assert!(page.completed);
+        let recs = page.recordings;
         assert_eq!(recs.len(), 2);
         assert_eq!(recs[0].recording_token, "rec_1");
         assert_eq!(
             recs[1].earliest,
             Some(Utc.with_ymd_and_hms(2026, 12, 14, 12, 0, 0).unwrap())
         );
+
+        let searching_xml = r#"<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope">
+          <s:Body><tse:GetRecordingSearchResultsResponse xmlns:tse="http://www.onvif.org/ver10/search/wsdl" xmlns:tt="http://www.onvif.org/ver10/schema">
+            <tse:ResultList><tt:SearchState>Searching</tt:SearchState></tse:ResultList>
+          </tse:GetRecordingSearchResultsResponse></s:Body>
+        </s:Envelope>"#;
+        let pending = parse_get_recording_search_results(searching_xml).unwrap();
+        assert!(!pending.completed);
+        assert!(pending.recordings.is_empty());
 
         let replay_xml = r#"<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope">
           <s:Body><trp:GetReplayUriResponse xmlns:trp="http://www.onvif.org/ver10/replay/wsdl">
