@@ -21,7 +21,9 @@ use tokio_tungstenite::tungstenite::Message;
 use url::Url;
 
 use crate::error::AppError;
-use crate::media::http_digest::{build_digest_auth_header, parse_www_authenticate_digest};
+use crate::media::http_digest::{
+    build_digest_auth_header, parse_www_authenticate_digest, DigestChallenge,
+};
 use crate::media::mp4_muxer::{
     annex_b_to_avcc_video_sample, extract_sps_pps_nalus, Fmp4Sample, Fmp4Segmenter,
 };
@@ -574,7 +576,13 @@ impl H264RtpDepacketizer {
 struct RtspResponse {
     status: u16,
     headers: HashMap<String, String>,
+    www_authenticate: Vec<String>,
     body: Vec<u8>,
+}
+
+enum RtspAuth {
+    Basic(String),
+    Digest(DigestChallenge),
 }
 
 enum RtspPacket {
@@ -588,7 +596,7 @@ struct RtspTcpConn {
     writer: tokio::net::tcp::OwnedWriteHalf,
     cseq: u32,
     session_id: Option<String>,
-    auth_header: Option<String>,
+    auth: Option<RtspAuth>,
     username: String,
     password: String,
 }
@@ -612,7 +620,7 @@ impl RtspTcpConn {
             writer: write_half,
             cseq: 1,
             session_id: None,
-            auth_header: None,
+            auth: None,
             username,
             password,
         })
@@ -671,9 +679,15 @@ impl RtspTcpConn {
             .unwrap_or(500);
 
         let mut headers = HashMap::new();
+        let mut www_authenticate = Vec::new();
         for line in lines {
             if let Some((k, v)) = line.split_once(':') {
-                headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
+                let key = k.trim().to_ascii_lowercase();
+                let val = v.trim().to_string();
+                if key == "www-authenticate" {
+                    www_authenticate.push(val.clone());
+                }
+                headers.insert(key, val);
             }
         }
 
@@ -701,6 +715,7 @@ impl RtspTcpConn {
         Ok(Some(RtspPacket::Response(RtspResponse {
             status,
             headers,
+            www_authenticate,
             body,
         })))
     }
@@ -724,6 +739,19 @@ impl RtspTcpConn {
         }
     }
 
+    fn build_auth_header(&self, method: &str, uri: &str) -> Option<String> {
+        match self.auth.as_ref()? {
+            RtspAuth::Basic(h) => Some(h.clone()),
+            RtspAuth::Digest(ch) => Some(build_digest_auth_header(
+                ch,
+                method,
+                uri,
+                &self.username,
+                &self.password,
+            )),
+        }
+    }
+
     async fn send_request(
         &mut self,
         method: &str,
@@ -738,8 +766,8 @@ impl RtspTcpConn {
             if let Some(ref sid) = self.session_id {
                 req.push_str(&format!("Session: {sid}\r\n"));
             }
-            if let Some(ref auth) = self.auth_header {
-                req.push_str(&format!("Authorization: {auth}\r\n"));
+            if let Some(auth_hdr) = self.build_auth_header(method, uri) {
+                req.push_str(&format!("Authorization: {auth_hdr}\r\n"));
             }
             for (k, v) in extra_headers {
                 req.push_str(&format!("{k}: {v}\r\n"));
@@ -769,22 +797,19 @@ impl RtspTcpConn {
             if resp.status == 401
                 && attempt == 0
                 && (!self.username.is_empty() || !self.password.is_empty())
+                && !resp.www_authenticate.is_empty()
             {
-                if let Some(www) = resp.headers.get("www-authenticate") {
-                    if let Some(ch) = parse_www_authenticate_digest(www) {
-                        self.auth_header = Some(build_digest_auth_header(
-                            &ch,
-                            method,
-                            uri,
-                            &self.username,
-                            &self.password,
-                        ));
-                        continue;
-                    }
-                    let basic = BASE64.encode(format!("{}:{}", self.username, self.password));
-                    self.auth_header = Some(format!("Basic {basic}"));
+                if let Some(ch) = resp
+                    .www_authenticate
+                    .iter()
+                    .find_map(|hdr| parse_www_authenticate_digest(hdr))
+                {
+                    self.auth = Some(RtspAuth::Digest(ch));
                     continue;
                 }
+                let basic = BASE64.encode(format!("{}:{}", self.username, self.password));
+                self.auth = Some(RtspAuth::Basic(format!("Basic {basic}")));
+                continue;
             }
 
             return Ok(resp);
@@ -984,6 +1009,42 @@ async fn flush_media_segment(
         serde_json::json!({ "type": "time", "currentIso": cur_iso }).to_string(),
     ));
     true
+}
+
+pub(crate) fn extract_rtp_h264_payload(
+    packet: &[u8],
+    expected_pt: u8,
+) -> Option<(u32, bool, &[u8])> {
+    if packet.len() < 12 {
+        return None;
+    }
+    let pt = packet[1] & 0x7F;
+    if pt != expected_pt {
+        return None;
+    }
+    let marker = (packet[1] & 0x80) != 0;
+    let rtp_ts = u32::from_be_bytes([packet[4], packet[5], packet[6], packet[7]]);
+    let csrc_count = (packet[0] & 0x0F) as usize;
+    let mut hdr_len = 12 + csrc_count * 4;
+    if (packet[0] & 0x10) != 0 {
+        if packet.len() < hdr_len + 4 {
+            return None;
+        }
+        let ext_words = u16::from_be_bytes([packet[hdr_len + 2], packet[hdr_len + 3]]) as usize;
+        hdr_len = hdr_len.saturating_add(4 + ext_words * 4);
+    }
+    let mut end = packet.len();
+    if (packet[0] & 0x20) != 0 {
+        let pad_len = *packet.last()? as usize;
+        if pad_len == 0 || hdr_len.saturating_add(pad_len) > end {
+            return None;
+        }
+        end -= pad_len;
+    }
+    if hdr_len >= end {
+        return None;
+    }
+    Some((rtp_ts, marker, &packet[hdr_len..end]))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1219,27 +1280,14 @@ async fn run_rtsp_replay_session(
                 let RtspPacket::Interleaved { channel: 0, payload } = pkt else {
                     continue;
                 };
-                if payload.len() < 12 {
+                let Some((rtp_ts, marker, rtp_payload)) =
+                    extract_rtp_h264_payload(&payload, parsed_sdp.payload_type)
+                else {
                     continue;
-                }
-                let pt = payload[1] & 0x7F;
-                if pt != parsed_sdp.payload_type {
-                    continue;
-                }
-                let marker = (payload[1] & 0x80) != 0;
-                let rtp_ts = u32::from_be_bytes([payload[4], payload[5], payload[6], payload[7]]);
-                let csrc_count = (payload[0] & 0x0F) as usize;
-                let mut hdr_len = 12 + csrc_count * 4;
-                if (payload[0] & 0x10) != 0 && payload.len() >= hdr_len + 4 {
-                    let ext_words = u16::from_be_bytes([payload[hdr_len + 2], payload[hdr_len + 3]]) as usize;
-                    hdr_len += 4 + ext_words * 4;
-                }
-                if hdr_len >= payload.len() {
-                    continue;
-                }
+                };
 
                 for (au_annex_b, au_ts, is_keyframe) in
-                    depacketizer.push_rtp_packet(&payload[hdr_len..], rtp_ts, marker)
+                    depacketizer.push_rtp_packet(rtp_payload, rtp_ts, marker)
                 {
                     if sps_pps.is_none() {
                         sps_pps = extract_sps_pps_nalus(&au_annex_b);
@@ -1498,5 +1546,94 @@ mod tests {
 
         let mut huge = BytesMut::from(vec![b'A'; MAX_RTSP_BUF_BYTES + 1].as_slice());
         assert!(RtspTcpConn::try_parse_packet(&mut huge, &mut sid).is_err());
+    }
+
+    #[test]
+    fn extract_rtp_h264_payload_strips_padding_and_rejects_invalid_padding() {
+        use super::extract_rtp_h264_payload;
+
+        // V=2, P=1 (0xA0), PT=96|M (0xE0), seq=1, ts=90000, ssrc=1, payload=[0x65, 0x88], pad=[0x00, 0x00, 0x03]
+        let mut pkt = vec![
+            0xA0, 0xE0, 0x00, 0x01, 0x00, 0x01, 0x5F, 0x90, 0x00, 0x00, 0x00, 0x01, 0x65, 0x88,
+            0x00, 0x00, 0x03,
+        ];
+        let (ts, marker, payload) = extract_rtp_h264_payload(&pkt, 96).unwrap();
+        assert_eq!(ts, 90_000);
+        assert!(marker);
+        assert_eq!(payload, &[0x65, 0x88]);
+
+        // Invalid pad_len (0) and oversized pad_len
+        *pkt.last_mut().unwrap() = 0;
+        assert!(extract_rtp_h264_payload(&pkt, 96).is_none());
+        *pkt.last_mut().unwrap() = 99;
+        assert!(extract_rtp_h264_payload(&pkt, 96).is_none());
+    }
+
+    #[tokio::test]
+    async fn rtsp_conn_prefers_digest_over_basic_and_recomputes_digest_per_method() {
+        use super::RtspTcpConn;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+        use url::Url;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let server = tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 4096];
+
+            // 1. Unauth DESCRIBE -> 401 with Digest first and Basic second
+            let _ = sock.read(&mut buf).await.unwrap();
+            sock.write_all(
+                b"RTSP/1.0 401 Unauthorized\r\nCSeq: 1\r\nWWW-Authenticate: Digest realm=\"cam\", nonce=\"abc\"\r\nWWW-Authenticate: Basic realm=\"cam\"\r\n\r\n",
+            )
+            .await
+            .unwrap();
+
+            // 2. Retry DESCRIBE -> capture Digest response
+            let n2 = sock.read(&mut buf).await.unwrap();
+            let req2 = String::from_utf8_lossy(&buf[..n2]).into_owned();
+            assert!(req2.contains("Authorization: Digest "));
+            assert!(!req2.contains("Authorization: Basic "));
+            let resp_desc = req2
+                .split("response=\"")
+                .nth(1)
+                .and_then(|s| s.split('"').next())
+                .unwrap()
+                .to_string();
+            sock.write_all(b"RTSP/1.0 200 OK\r\nCSeq: 2\r\n\r\n")
+                .await
+                .unwrap();
+
+            // 3. SETUP -> must recompute a DIFFERENT Digest response for SETUP method
+            let n3 = sock.read(&mut buf).await.unwrap();
+            let req3 = String::from_utf8_lossy(&buf[..n3]).into_owned();
+            assert!(req3.contains("Authorization: Digest "));
+            let resp_setup = req3
+                .split("response=\"")
+                .nth(1)
+                .and_then(|s| s.split('"').next())
+                .unwrap()
+                .to_string();
+            assert_ne!(resp_desc, resp_setup);
+            sock.write_all(b"RTSP/1.0 200 OK\r\nCSeq: 3\r\n\r\n")
+                .await
+                .unwrap();
+        });
+
+        let url = Url::parse(&format!("rtsp://{addr}/stream")).unwrap();
+        let mut conn = RtspTcpConn::connect(&url, "admin".into(), "secret".into())
+            .await
+            .unwrap();
+        let desc = conn.send_request("DESCRIBE", url.as_str(), &[]).await.unwrap();
+        assert_eq!(desc.status, 200);
+        let setup = conn
+            .send_request("SETUP", &format!("{}/track1", url.as_str()), &[])
+            .await
+            .unwrap();
+        assert_eq!(setup.status, 200);
+
+        server.await.unwrap();
     }
 }

@@ -149,14 +149,14 @@ async fn fetch_onvif_snapshot_bytes(
         .map_err(|e| AppError::Network(format!("Snapshot fetch failed: {e}")))?;
 
     if resp.status() == StatusCode::UNAUTHORIZED && (!username.is_empty() || !password.is_empty()) {
-        let www_auth = resp
+        let digest_challenge = resp
             .headers()
-            .get(WWW_AUTHENTICATE)
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or_default()
-            .to_string();
+            .get_all(WWW_AUTHENTICATE)
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .find_map(parse_www_authenticate_digest);
 
-        let auth_header = if let Some(challenge) = parse_www_authenticate_digest(&www_auth) {
+        let auth_header = if let Some(challenge) = digest_challenge {
             let uri_path = match url.query() {
                 Some(q) => format!("{}?{}", url.path(), q),
                 None => url.path().to_string(),
