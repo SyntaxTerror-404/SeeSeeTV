@@ -25,7 +25,9 @@
 
   function isValidAbsoluteOrEmpty(path: string): boolean {
     const trimmed = path.trim();
-    return trimmed === '' || /^([A-Za-z]:[\\/]|\\\\|\/)/.test(trimmed);
+    if (trimmed === '') return true;
+    if (/(^|[\\/])\.\.([\\/]|$)/.test(trimmed)) return false;
+    return /^([A-Za-z]:[\\/]|\\\\[^\\]+\\[^\\]+)/.test(trimmed);
   }
 
   function updateStorageDir(kind: 'snapshot' | 'recording', raw: string) {

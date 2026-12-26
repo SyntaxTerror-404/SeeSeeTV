@@ -33,6 +33,7 @@ export class PlaybackStore {
   playbackScrubbing = $state<boolean>(false);
 
   private readonly host: PlaybackHost;
+  private loadNonce = 0;
 
   constructor(host: PlaybackHost) {
     this.host = host;
@@ -60,6 +61,7 @@ export class PlaybackStore {
   }
 
   stopPlaybackSession() {
+    this.loadNonce += 1;
     const camId = this.playbackCameraId;
     this.playbackSession = null;
     this.playbackCameraId = null;
@@ -83,33 +85,45 @@ export class PlaybackStore {
     }
 
     this.stopPlaybackSession();
+    const nonce = ++this.loadNonce;
+    const requestedDate = this.playbackDate;
     this.playbackLoading = true;
     this.playbackError = null;
     try {
       const resp = await replayListSegments(
         cam.id,
-        this.playbackDate,
+        requestedDate,
         new Date().getTimezoneOffset()
       );
-      if (this.host.getActiveCamera()?.id !== cam.id || this.host.getMode() !== 'playback') return;
+      if (
+        nonce !== this.loadNonce ||
+        this.host.getActiveCamera()?.id !== cam.id ||
+        this.host.getMode() !== 'playback'
+      ) {
+        return;
+      }
       this.playbackSegments = resp.segments;
       if (resp.segments.length > 0) {
         const first = resp.segments[0];
         this.playbackPct = first.startPct;
-        await this.startOrSeekPlayback(cam.id, first, first.startPct);
+        await this.startOrSeekPlayback(cam.id, first, first.startPct, nonce);
       }
     } catch (err) {
+      if (nonce !== this.loadNonce) return;
       this.playbackSegments = [];
       this.playbackError = err instanceof Error ? err.message : String(err);
     } finally {
-      this.playbackLoading = false;
+      if (nonce === this.loadNonce) {
+        this.playbackLoading = false;
+      }
     }
   }
 
   private async startOrSeekPlayback(
     cameraId: string,
     segment: RecordingSegment,
-    targetPct: number
+    targetPct: number,
+    nonce = this.loadNonce
   ): Promise<void> {
     if (!this.host.isTauri() || !segment.recordingToken) return;
     const clampedPct = Math.max(
@@ -133,7 +147,11 @@ export class PlaybackStore {
           startIso,
           this.playbackSpeed
         );
-        if (this.host.getActiveCamera()?.id !== cameraId || this.host.getMode() !== 'playback') {
+        if (
+          nonce !== this.loadNonce ||
+          this.host.getActiveCamera()?.id !== cameraId ||
+          this.host.getMode() !== 'playback'
+        ) {
           await replayStop(cameraId).catch(() => {});
           return;
         }
@@ -143,7 +161,9 @@ export class PlaybackStore {
       }
       this.playbackPlaying = true;
     } catch (err) {
-      this.playbackError = err instanceof Error ? err.message : String(err);
+      if (nonce === this.loadNonce) {
+        this.playbackError = err instanceof Error ? err.message : String(err);
+      }
     }
   }
 

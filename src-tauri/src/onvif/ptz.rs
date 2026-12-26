@@ -599,9 +599,20 @@ impl PtzController {
         camera_id: &str,
         on_tour_event: TourEventCallback,
     ) -> Result<(), AppError> {
+        let mut emitted = false;
         let mut guard = self.states.lock().await;
         if let Some(state) = guard.get_mut(camera_id) {
+            emitted = state.tour_stop_tx.is_some() || state.tour_task.is_some();
             Self::cancel_tour_locked(camera_id, state, &on_tour_event);
+        }
+        drop(guard);
+        if !emitted {
+            on_tour_event(PtzTourStateEvent {
+                camera_id: camera_id.to_string(),
+                tour_id: None,
+                active: false,
+                current_preset_id: None,
+            });
         }
         Ok(())
     }

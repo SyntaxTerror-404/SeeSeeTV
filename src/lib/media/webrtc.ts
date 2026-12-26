@@ -112,6 +112,7 @@ async function connectSharedPeer(
   } catch (err) {
     if (!entry.closed) {
       onError(err);
+      closePeerEntry(cameraId, entry);
     }
   }
 }

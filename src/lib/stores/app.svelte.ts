@@ -392,6 +392,10 @@ class AppStore {
       if (ev.hidden) {
         this.stopTalk();
         this.stopPtz();
+        this.ptzImagingStore.clearAllPatrolStates();
+        this.stopPlaybackSession();
+      } else if (this.mode === 'playback') {
+        void this.loadPlaybackSegments();
       }
     });
 
@@ -649,7 +653,7 @@ class AppStore {
     try {
       this.pipOpen = await windowTogglePip(next);
     } catch {
-      this.pipOpen = next;
+      // keep previous pipOpen when native window transition fails
     }
   }
 
@@ -672,18 +676,23 @@ class AppStore {
       ? this.cameras.find((c) => c.id === cameraId) ?? null
       : this.activeCamera;
     if (!cam) return;
-    const nextQuality: StreamQuality = cam.quality === 'HD' ? 'SD' : 'HD';
-    this.qualityOverrides = {
-      ...this.qualityOverrides,
-      [cam.id]: nextQuality
-    };
-
-    if (this.runningInTauri && cam.preferredProfileToken && cam.substreamProfileToken) {
+    if (this.runningInTauri) {
+      if (!cam.preferredProfileToken || !cam.substreamProfileToken) return;
+      const nextQuality: StreamQuality = cam.quality === 'HD' ? 'SD' : 'HD';
+      this.qualityOverrides = {
+        ...this.qualityOverrides,
+        [cam.id]: nextQuality
+      };
       const nextToken =
         nextQuality === 'SD' ? cam.substreamProfileToken : cam.preferredProfileToken;
       void this.switchCameraProfile(cam.id, nextToken);
       return;
     }
+    const nextQuality: StreamQuality = cam.quality === 'HD' ? 'SD' : 'HD';
+    this.qualityOverrides = {
+      ...this.qualityOverrides,
+      [cam.id]: nextQuality
+    };
     cam.quality = nextQuality;
     cam.resolution =
       cam.status === 'offline' || cam.status === 'auth_error'

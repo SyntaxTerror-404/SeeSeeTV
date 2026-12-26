@@ -351,7 +351,10 @@
   onpointercancel={endPointerDrag}
   onclick={handleTileClick}
   onkeydown={handleTileKeydown}
-  ondblclick={() => app.toggleGridFocus(camera.id)}
+  ondblclick={(e) => {
+    if ((e.target as HTMLElement | null)?.closest('button')) return;
+    app.toggleGridFocus(camera.id);
+  }}
   class="relative h-full w-full overflow-hidden bg-black {digitalZoom > 1
     ? dragging
       ? 'cursor-grabbing'

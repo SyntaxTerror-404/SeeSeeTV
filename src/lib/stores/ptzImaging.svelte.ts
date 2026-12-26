@@ -146,6 +146,10 @@ export class PtzImagingStore {
     this.imagingError = null;
   }
 
+  clearAllPatrolStates() {
+    this.patrolStateByCamera = {};
+  }
+
   cleanupCamera(cameraId: string) {
     this.clearImagingDebounce(cameraId);
     this.clearMockPatrol(cameraId);
