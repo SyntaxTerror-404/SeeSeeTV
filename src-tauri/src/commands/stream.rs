@@ -1,4 +1,3 @@
-use std::sync::atomic::Ordering;
 use tauri::{AppHandle, State};
 
 use crate::error::AppError;
@@ -40,15 +39,6 @@ pub async fn stream_switch_profile(
     profile_token: String,
 ) -> Result<(), AppError> {
     state.media.switch_profile(&camera_id, &profile_token).await
-}
-
-#[tauri::command]
-pub async fn set_host_hevc_support(
-    state: State<'_, AppState>,
-    supported: bool,
-) -> Result<(), AppError> {
-    state.host_hevc_supported.store(supported, Ordering::Relaxed);
-    Ok(())
 }
 
 #[tauri::command]

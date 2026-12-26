@@ -207,19 +207,9 @@ pub async fn updater_install(
         .await
         .map_err(|e| AppError::Network(format!("Update download failed: {e}")))?;
 
-    state.recorder.finalize_all().await;
-    state.replay.shutdown_all().await;
-    state.backchannel.shutdown_all().await;
-    state.ptz.shutdown_all().await;
-    state.media.shutdown_all().await;
+    state.shutdown_all().await;
     state.desktop.quitting.store(true, Ordering::SeqCst);
-
-    if let Some(win) = app.get_webview_window("main") {
-        state
-            .desktop
-            .pip
-            .restore_if_active(&win, &state.desktop.hit_state);
-    }
+    state.restore_pip_if_active(&app);
 
     if let Err(err) = update.install(bytes) {
         state.desktop.quitting.store(false, Ordering::SeqCst);

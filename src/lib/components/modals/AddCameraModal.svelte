@@ -94,8 +94,7 @@
         target: probeTarget,
         onvifPort: isDirectRtsp ? undefined : onvifPort,
         username: username.trim() || undefined,
-        password: password || undefined,
-        transport
+        password: password || undefined
       });
 
       const rtspToSave =

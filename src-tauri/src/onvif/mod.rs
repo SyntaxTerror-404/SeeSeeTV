@@ -18,6 +18,7 @@ use tokio::sync::Mutex;
 use url::Url;
 
 use crate::error::AppError;
+use crate::media::bus::{is_rtsp_auth_error, VideoCodec};
 use crate::media::snapshot::validate_allowed_host_url;
 use crate::models::{
     CameraCapabilitiesDto, CameraProfileDto, CameraRecordDto, ProbeCameraInput, ProbeCameraResult,
@@ -549,15 +550,6 @@ fn build_xaddr_from_target(target: &str, port: u16) -> Result<(String, String, u
     Ok((xaddr, host, parsed_port))
 }
 
-fn codec_name_from_rfc6381(rfc: &str) -> String {
-    let lower = rfc.to_ascii_lowercase();
-    if lower.starts_with("hvc1") || lower.starts_with("hev1") || lower.contains("265") {
-        "H265".into()
-    } else {
-        "H264".into()
-    }
-}
-
 async fn probe_direct_rtsp(
     raw_url: &str,
     username: Option<&str>,
@@ -596,8 +588,7 @@ async fn probe_direct_rtsp(
         .map_err(|_| AppError::Network("RTSP probe timed out after 5s".into()))?
         .map_err(|e| {
             let msg = e.to_string();
-            let lower = msg.to_ascii_lowercase();
-            if lower.contains("401") || lower.contains("403") || lower.contains("unauthorized") {
+            if is_rtsp_auth_error(&msg) {
                 AppError::Auth("RTSP authentication failed".into())
             } else {
                 AppError::Rtsp(format!("RTSP probe failed: {msg}"))
@@ -613,7 +604,12 @@ async fn probe_direct_rtsp(
         match stream.media() {
             "video" => {
                 if let Some(ParametersRef::Video(v)) = stream.parameters() {
-                    codec = codec_name_from_rfc6381(v.rfc6381_codec());
+                    let parsed_codec = VideoCodec::from_rfc6381(v.rfc6381_codec());
+                    codec = if parsed_codec == VideoCodec::H265 {
+                        "H265".into()
+                    } else {
+                        "H264".into()
+                    };
                     let (w, h) = v.pixel_dimensions();
                     width = w;
                     height = h;

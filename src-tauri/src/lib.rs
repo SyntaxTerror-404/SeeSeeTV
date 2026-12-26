@@ -85,7 +85,6 @@ pub fn run() {
             commands::stream::stream_start,
             commands::stream::stream_stop,
             commands::stream::stream_switch_profile,
-            commands::stream::set_host_hevc_support,
             commands::stream::talkback_start,
             commands::stream::talkback_send_audio,
             commands::stream::talkback_stop,
@@ -139,21 +138,10 @@ pub fn run() {
                     if !cleanup_started.swap(true, Ordering::SeqCst) {
                         let handle = app_handle.clone();
                         let exit_ready_flag = Arc::clone(&exit_ready);
-                        let state = handle.state::<AppState>();
-                        if let Some(win) = handle.get_webview_window("main") {
-                            state
-                                .desktop
-                                .pip
-                                .restore_if_active(&win, &state.desktop.hit_state);
-                        }
+                        handle.state::<AppState>().restore_pip_if_active(&handle);
                         let _ = handle.save_window_state(WINDOW_STATE_FLAGS);
                         tauri::async_runtime::spawn(async move {
-                            let state = handle.state::<AppState>();
-                            state.recorder.finalize_all().await;
-                            state.replay.shutdown_all().await;
-                            state.backchannel.shutdown_all().await;
-                            state.ptz.shutdown_all().await;
-                            state.media.shutdown_all().await;
+                            handle.state::<AppState>().shutdown_all().await;
                             exit_ready_flag.store(true, Ordering::SeqCst);
                             handle.exit(0);
                         });
@@ -162,20 +150,9 @@ pub fn run() {
             }
             RunEvent::Exit if !cleanup_started.swap(true, Ordering::SeqCst) => {
                 let state = app_handle.state::<AppState>();
-                if let Some(win) = app_handle.get_webview_window("main") {
-                    state
-                        .desktop
-                        .pip
-                        .restore_if_active(&win, &state.desktop.hit_state);
-                }
+                state.restore_pip_if_active(app_handle);
                 let _ = app_handle.save_window_state(WINDOW_STATE_FLAGS);
-                tauri::async_runtime::block_on(async {
-                    state.recorder.finalize_all().await;
-                    state.replay.shutdown_all().await;
-                    state.backchannel.shutdown_all().await;
-                    state.ptz.shutdown_all().await;
-                    state.media.shutdown_all().await;
-                });
+                tauri::async_runtime::block_on(state.shutdown_all());
             }
             _ => {}
         }

@@ -12,8 +12,9 @@ use tokio::sync::watch;
 use url::Url;
 
 use crate::media::bus::{
-    avcc_to_annex_b, extract_avcc_sps_pps, prepare_keyframe_annex_b, AudioChunk, AudioCodec,
-    AudioStreamConfig, MediaBus, MediaFrame, VideoAccessUnit, VideoCodec, VideoStreamConfig,
+    avcc_to_annex_b, extract_avcc_sps_pps, is_rtsp_auth_error, prepare_keyframe_annex_b,
+    AudioChunk, AudioCodec, AudioStreamConfig, MediaBus, MediaFrame, VideoAccessUnit, VideoCodec,
+    VideoStreamConfig,
 };
 use crate::models::TransportProtocol;
 
@@ -43,26 +44,10 @@ pub struct StreamTelemetry {
 
 fn classify_retina_error(err: &impl std::fmt::Display) -> RtspError {
     let msg = err.to_string();
-    let lower = msg.to_ascii_lowercase();
-    if lower.contains("401")
-        || lower.contains("403")
-        || lower.contains("unauthorized")
-        || lower.contains("authentication")
-    {
+    if is_rtsp_auth_error(&msg) {
         RtspError::Auth("Camera rejected RTSP credentials".into())
     } else {
         RtspError::Transient(msg)
-    }
-}
-
-fn codec_from_rfc6381(rfc: &str) -> VideoCodec {
-    let lower = rfc.to_ascii_lowercase();
-    if lower.starts_with("hvc1") || lower.starts_with("hev1") || lower.contains("265") {
-        VideoCodec::H265
-    } else if lower.starts_with("avc1") || lower.contains("264") {
-        VideoCodec::H264
-    } else {
-        VideoCodec::Other
     }
 }
 
@@ -113,7 +98,7 @@ where
         if stream.media() == "video" && video_idx.is_none() {
             video_idx = Some(idx);
             if let Some(ParametersRef::Video(vp)) = stream.parameters() {
-                codec = codec_from_rfc6381(vp.rfc6381_codec());
+                codec = VideoCodec::from_rfc6381(vp.rfc6381_codec());
                 let (w, h) = vp.pixel_dimensions();
                 width = w;
                 height = h;
@@ -236,7 +221,7 @@ where
                             if let Some(ParametersRef::Video(vp)) =
                                 demuxed.streams()[video_stream_idx].parameters()
                             {
-                                codec = codec_from_rfc6381(vp.rfc6381_codec());
+                                codec = VideoCodec::from_rfc6381(vp.rfc6381_codec());
                                 let (w, h) = vp.pixel_dimensions();
                                 width = w;
                                 height = h;

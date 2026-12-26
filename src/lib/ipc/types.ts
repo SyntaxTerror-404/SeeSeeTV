@@ -84,7 +84,6 @@ export interface ProbeCameraInput {
   onvifPort?: number;
   username?: string;
   password?: string;
-  transport?: TransportProtocol;
 }
 
 export interface ProbeCameraResult {

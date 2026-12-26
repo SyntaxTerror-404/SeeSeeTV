@@ -111,7 +111,6 @@ pub struct ProbeCameraInput {
     pub onvif_port: Option<u16>,
     pub username: Option<String>,
     pub password: Option<String>,
-    pub transport: Option<TransportProtocol>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

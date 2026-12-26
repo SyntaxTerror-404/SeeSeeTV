@@ -91,23 +91,6 @@ export class CaptureTalkbackStore {
     return activeId ? this.getCameraRecordingSeconds(activeId) : 0;
   }
 
-  get recording(): boolean {
-    if (!this.host.isTauri()) return this.mockRecording;
-    const activeId = this.host.getActiveCamera()?.id;
-    if (activeId && this.recordingByCamera[activeId]?.active) return true;
-    return Object.values(this.recordingByCamera).some((r) => r.active);
-  }
-
-  get recordingSeconds(): number {
-    if (!this.host.isTauri()) return this.mockRecordingSeconds;
-    const activeId = this.host.getActiveCamera()?.id;
-    if (activeId && this.recordingByCamera[activeId]?.active) {
-      return this.recordingByCamera[activeId].elapsedSecs;
-    }
-    const anyActive = Object.values(this.recordingByCamera).find((r) => r.active);
-    return anyActive?.elapsedSecs ?? 0;
-  }
-
   setLoadedAudio(nextAudio: Record<string, { muted: boolean; volume: number }>) {
     this.audioByCamera = nextAudio;
   }

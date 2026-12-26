@@ -64,21 +64,15 @@ struct CameraSupervisorHandle {
 pub struct MediaManager {
     db: Arc<Database>,
     credentials: Arc<dyn CredentialStore>,
-    host_hevc_supported: Arc<AtomicBool>,
     supervisors: Mutex<HashMap<String, CameraSupervisorHandle>>,
     peers: Mutex<HashMap<String, WebRtcPeerHandle>>,
 }
 
 impl MediaManager {
-    pub fn new(
-        db: Arc<Database>,
-        credentials: Arc<dyn CredentialStore>,
-        host_hevc_supported: Arc<AtomicBool>,
-    ) -> Self {
+    pub fn new(db: Arc<Database>, credentials: Arc<dyn CredentialStore>) -> Self {
         Self {
             db,
             credentials,
-            host_hevc_supported,
             supervisors: Mutex::new(HashMap::new()),
             peers: Mutex::new(HashMap::new()),
         }
@@ -154,7 +148,6 @@ impl MediaManager {
                     camera_id.to_string(),
                     Arc::clone(&self.db),
                     Arc::clone(&self.credentials),
-                    Arc::clone(&self.host_hevc_supported),
                     Arc::clone(&bus),
                     profile_rx,
                     stop_rx,
@@ -224,7 +217,6 @@ impl MediaManager {
             camera_id.to_string(),
             Arc::clone(&self.db),
             Arc::clone(&self.credentials),
-            Arc::clone(&self.host_hevc_supported),
             Arc::clone(&bus),
             profile_rx,
             stop_rx,
@@ -363,7 +355,6 @@ pub fn evaluate_hevc_compatibility(
     active_profile_token: &str,
     detected_codec: VideoCodec,
     profiles: &[CameraProfileDto],
-    _host_hevc_supported: bool,
 ) -> Option<HevcUnsupportedEvent> {
     // shortcut: loopback WebRTC bridge only packetizes H.264, always warn on H.265 until H.265 RTP is added
     if detected_codec != VideoCodec::H265 {
@@ -389,7 +380,6 @@ async fn run_supervisor(
     camera_id: String,
     db: Arc<Database>,
     credentials: Arc<dyn CredentialStore>,
-    host_hevc_supported: Arc<AtomicBool>,
     bus: Arc<MediaBus>,
     mut profile_rx: watch::Receiver<String>,
     mut stop_rx: watch::Receiver<bool>,
@@ -476,7 +466,6 @@ async fn run_supervisor(
         let uri_clone = rtsp_uri.clone();
         let user_clone = camera.username.clone();
         let profiles_clone = camera.profiles.clone();
-        let hevc_flag = Arc::clone(&host_hevc_supported);
         let mut hevc_alert_emitted = false;
         let streamed_frames = Arc::new(AtomicBool::new(false));
         let streamed_frames_cb = Arc::clone(&streamed_frames);
@@ -498,7 +487,6 @@ async fn run_supervisor(
                         &token_clone,
                         telemetry.codec,
                         &profiles_clone,
-                        hevc_flag.load(Ordering::Relaxed),
                     ) {
                         hevc_alert_emitted = true;
                         let _ = app_clone.emit("camera:hevc_unsupported", ev);
@@ -664,7 +652,6 @@ mod tests {
             "main_h265",
             VideoCodec::H265,
             &profiles,
-            false,
         )
         .unwrap();
 
@@ -681,7 +668,6 @@ mod tests {
             "main_h265",
             VideoCodec::H265,
             &profiles,
-            false,
         )
         .unwrap();
         assert!(ev.suggested_h264_profile.is_none());
@@ -698,7 +684,6 @@ mod tests {
             "main_h265",
             VideoCodec::H265,
             &profiles,
-            true,
         )
         .is_some());
         assert!(evaluate_hevc_compatibility(
@@ -706,7 +691,6 @@ mod tests {
             "sub_h264",
             VideoCodec::H264,
             &profiles,
-            false,
         )
         .is_none());
     }

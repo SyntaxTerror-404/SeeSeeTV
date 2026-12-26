@@ -9,7 +9,6 @@ import {
 import {
   onCameraHevcUnsupported,
   onCameraStatus,
-  setHostHevcSupport,
   streamSwitchProfile
 } from '../ipc/stream';
 import { onPtzTourState } from '../ipc/ptz';
@@ -19,7 +18,6 @@ import {
   windowSetFullscreenState,
   windowTogglePip
 } from '../ipc/window';
-import { probeHevcSupport } from '../media/hevcProbe';
 import type { Keybindings, ShortcutAction } from '../keybindings';
 import type { AudioInputDevice } from '../media/microphone';
 import type {
@@ -129,7 +127,6 @@ class AppStore {
 
   cameras = $state<Camera[]>(this.runningInTauri ? [] : INITIAL_CAMERAS);
   activeCameraId = $state<string>(this.runningInTauri ? '' : 'cam-living');
-  hevcSupported = $state<boolean>(true);
   hevcAlerts = $state<Record<string, HevcUnsupportedEvent>>({});
   reconnectNonce = $state<Record<string, number>>({});
   qualityOverrides = $state<Record<string, StreamQuality>>({});
@@ -246,8 +243,6 @@ class AppStore {
   get recordingByCamera(): Record<string, RecordingTickEvent> { return this.captureTalkbackStore.recordingByCamera; }
   get activeCameraRecording(): boolean { return this.captureTalkbackStore.activeCameraRecording; }
   get activeCameraRecordingSeconds(): number { return this.captureTalkbackStore.activeCameraRecordingSeconds; }
-  get recording(): boolean { return this.captureTalkbackStore.recording; }
-  get recordingSeconds(): number { return this.captureTalkbackStore.recordingSeconds; }
   get snapshotToastVisible(): boolean { return this.captureTalkbackStore.snapshotToastVisible; }
   get snapshotFilename(): string { return this.captureTalkbackStore.snapshotFilename; }
   get lastSnapshotPath(): string { return this.captureTalkbackStore.lastSnapshotPath; }
@@ -400,10 +395,6 @@ class AppStore {
     });
 
     const detachTheme = this.settingsStore.attachSystemThemeListener();
-
-    const hevc = await probeHevcSupport();
-    this.hevcSupported = hevc.supported;
-    await setHostHevcSupport(hevc.supported).catch(() => {});
 
     await this.settingsStore.loadFromDisk();
     await this.refreshCameras();

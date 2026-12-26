@@ -16,6 +16,25 @@ impl VideoCodec {
             Self::Other => "OTHER",
         }
     }
+
+    pub fn from_rfc6381(rfc: &str) -> Self {
+        let lower = rfc.to_ascii_lowercase();
+        if lower.starts_with("hvc1") || lower.starts_with("hev1") || lower.contains("265") {
+            Self::H265
+        } else if lower.starts_with("avc1") || lower.contains("264") {
+            Self::H264
+        } else {
+            Self::Other
+        }
+    }
+}
+
+pub fn is_rtsp_auth_error(msg: &str) -> bool {
+    let lower = msg.to_ascii_lowercase();
+    lower.contains("401")
+        || lower.contains("403")
+        || lower.contains("unauthorized")
+        || lower.contains("authentication")
 }
 
 #[derive(Debug, Clone)]
@@ -340,5 +359,19 @@ mod tests {
         assert!(matches!(rx2.recv().await.unwrap(), MediaFrame::Video(_)));
         assert!(matches!(rx1.recv().await.unwrap(), MediaFrame::Audio(_)));
         assert!(matches!(rx2.recv().await.unwrap(), MediaFrame::Audio(_)));
+    }
+
+    #[test]
+    fn detects_video_codec_from_rfc6381_and_rtsp_auth_errors() {
+        use super::is_rtsp_auth_error;
+
+        assert_eq!(VideoCodec::from_rfc6381("hvc1.1.6.L93.90"), VideoCodec::H265);
+        assert_eq!(VideoCodec::from_rfc6381("hev1.1.6.L93.90"), VideoCodec::H265);
+        assert_eq!(VideoCodec::from_rfc6381("avc1.4d401f"), VideoCodec::H264);
+        assert_eq!(VideoCodec::from_rfc6381("mp4v.20.9"), VideoCodec::Other);
+
+        assert!(is_rtsp_auth_error("401 Unauthorized"));
+        assert!(is_rtsp_auth_error("authentication failed"));
+        assert!(!is_rtsp_auth_error("connection reset by peer"));
     }
 }

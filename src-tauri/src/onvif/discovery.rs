@@ -1,10 +1,13 @@
 use std::collections::HashSet;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
+use futures_util::future::join_all;
 use if_addrs::IfAddr;
 use roxmltree::Document;
 use socket2::{Domain, Protocol, Socket, Type};
+use tokio::net::UdpSocket;
+use tokio::time::Instant;
 use url::Url;
 use uuid::Uuid;
 
@@ -123,14 +126,9 @@ fn active_ipv4_interfaces() -> Vec<Ipv4Addr> {
 
 pub async fn discover_onvif_cameras(timeout_ms: u64) -> Result<Vec<DiscoveredCameraDto>, AppError> {
     let clamped_ms = timeout_ms.clamp(500, 10_000);
-    tokio::task::spawn_blocking(move || discover_blocking(Duration::from_millis(clamped_ms)))
-        .await
-        .map_err(|e| AppError::Internal(format!("Discovery task failed: {e}")))?
-}
-
-fn discover_blocking(timeout: Duration) -> Result<Vec<DiscoveredCameraDto>, AppError> {
+    let timeout = Duration::from_millis(clamped_ms);
     let dest = SocketAddr::V4(SocketAddrV4::new(WS_DISCOVERY_MULTICAST, WS_DISCOVERY_PORT));
-    let mut sockets: Vec<std::net::UdpSocket> = Vec::new();
+    let mut sockets: Vec<UdpSocket> = Vec::new();
 
     for iface_ip in active_ipv4_interfaces() {
         let Ok(sock) = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP)) else {
@@ -143,14 +141,18 @@ fn discover_blocking(timeout: Duration) -> Result<Vec<DiscoveredCameraDto>, AppE
         }
         let _ = sock.set_multicast_if_v4(&iface_ip);
         let _ = sock.set_multicast_ttl_v4(2);
-        let _ = sock.set_read_timeout(Some(Duration::from_millis(120)));
+        if sock.set_nonblocking(true).is_err() {
+            continue;
+        }
 
         let probe_nvt = build_probe_xml(&Uuid::new_v4().to_string(), "dn:NetworkVideoTransmitter");
         let probe_dev = build_probe_xml(&Uuid::new_v4().to_string(), "tds:Device");
         let _ = sock.send_to(probe_nvt.as_bytes(), &dest.into());
         let _ = sock.send_to(probe_dev.as_bytes(), &dest.into());
 
-        sockets.push(sock.into());
+        if let Ok(tokio_sock) = UdpSocket::from_std(sock.into()) {
+            sockets.push(tokio_sock);
+        }
     }
 
     if sockets.is_empty() {
@@ -160,24 +162,27 @@ fn discover_blocking(timeout: Duration) -> Result<Vec<DiscoveredCameraDto>, AppE
     }
 
     let deadline = Instant::now() + timeout;
+    let recv_futs = sockets.into_iter().map(|sock| async move {
+        let mut found = Vec::new();
+        let mut buf = [0u8; 16_384];
+        loop {
+            let res = tokio::time::timeout_at(deadline, sock.recv_from(&mut buf)).await;
+            let Ok(Ok((len, addr))) = res else {
+                break;
+            };
+            let xml = String::from_utf8_lossy(&buf[..len]);
+            found.extend(parse_probe_match(&xml, addr.ip()));
+        }
+        found
+    });
+
     let mut seen = HashSet::new();
     let mut discovered = Vec::new();
-    let mut buf = [0u8; 16_384];
-
-    while Instant::now() < deadline {
-        for sock in &sockets {
-            if Instant::now() >= deadline {
-                break;
-            }
-            if let Ok((len, addr)) = sock.recv_from(&mut buf) {
-                let xml = String::from_utf8_lossy(&buf[..len]);
-                let source_ip = addr.ip();
-                for cam in parse_probe_match(&xml, source_ip) {
-                    let key = format!("{}:{}", cam.ip, cam.xaddr);
-                    if seen.insert(key) {
-                        discovered.push(cam);
-                    }
-                }
+    for batch in join_all(recv_futs).await {
+        for cam in batch {
+            let key = format!("{}:{}", cam.ip, cam.xaddr);
+            if seen.insert(key) {
+                discovered.push(cam);
             }
         }
     }

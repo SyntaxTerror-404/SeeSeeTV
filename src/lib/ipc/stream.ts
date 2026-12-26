@@ -27,10 +27,6 @@ export function streamSwitchProfile(cameraId: string, profileToken: string): Pro
   return invokeCommand<void>('stream_switch_profile', { cameraId, profileToken });
 }
 
-export function setHostHevcSupport(supported: boolean): Promise<void> {
-  return invokeCommand<void>('set_host_hevc_support', { supported });
-}
-
 export function talkbackStart(cameraId: string): Promise<TalkbackSessionDto> {
   return invokeCommand<TalkbackSessionDto>('talkback_start', { cameraId });
 }

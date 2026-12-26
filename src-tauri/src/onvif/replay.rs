@@ -75,6 +75,7 @@ pub fn parse_date_window_with_offset(
     Ok((start, end))
 }
 
+#[cfg(test)]
 pub fn parse_date_window_utc(date_iso: &str) -> Result<(DateTime<Utc>, DateTime<Utc>), AppError> {
     parse_date_window_with_offset(date_iso, Some(0))
 }

@@ -15,6 +15,7 @@ use url::Url;
 
 use crate::error::AppError;
 use crate::media::audio_codec::encode_pcm_i16_le_for_backchannel;
+use crate::media::bus::is_rtsp_auth_error;
 use crate::media::supervisor::MediaManager;
 use crate::storage::{CredentialStore, Database};
 
@@ -89,8 +90,7 @@ impl BackchannelManager {
         .map_err(|_| AppError::Rtsp("RTSP backchannel DESCRIBE timed out".into()))?
         .map_err(|e| {
             let msg = e.to_string();
-            let lower = msg.to_ascii_lowercase();
-            if lower.contains("401") || lower.contains("403") || lower.contains("unauthorized") {
+            if is_rtsp_auth_error(&msg) {
                 AppError::Auth("Camera rejected RTSP backchannel credentials".into())
             } else {
                 AppError::Onvif(format!("Backchannel DESCRIBE failed: {msg}"))

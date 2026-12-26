@@ -1,5 +1,6 @@
-use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
+
+use tauri::{AppHandle, Manager};
 
 use crate::desktop::DesktopManager;
 use crate::media::{BackchannelManager, MediaManager, RecorderManager, ReplayManager};
@@ -10,7 +11,6 @@ use crate::storage::{CredentialStore, Database};
 pub struct AppState {
     pub db: Arc<Database>,
     pub credentials: Arc<dyn CredentialStore>,
-    pub host_hevc_supported: Arc<AtomicBool>,
     pub media: Arc<MediaManager>,
     pub backchannel: BackchannelManager,
     pub recorder: RecorderManager,
@@ -22,12 +22,7 @@ pub struct AppState {
 
 impl AppState {
     pub fn new(db: Arc<Database>, credentials: Arc<dyn CredentialStore>) -> Self {
-        let host_hevc_supported = Arc::new(AtomicBool::new(true));
-        let media = Arc::new(MediaManager::new(
-            Arc::clone(&db),
-            Arc::clone(&credentials),
-            Arc::clone(&host_hevc_supported),
-        ));
+        let media = Arc::new(MediaManager::new(Arc::clone(&db), Arc::clone(&credentials)));
         let backchannel = BackchannelManager::new(Arc::clone(&db), Arc::clone(&credentials));
         let recorder = RecorderManager::new(Arc::clone(&db));
         let onvif = Arc::new(OnvifClientContext::new(
@@ -45,7 +40,6 @@ impl AppState {
         Self {
             db,
             credentials,
-            host_hevc_supported,
             media,
             backchannel,
             recorder,
@@ -54,5 +48,21 @@ impl AppState {
             ptz,
             desktop: DesktopManager::default(),
         }
+    }
+
+    pub fn restore_pip_if_active(&self, app: &AppHandle) {
+        if let Some(win) = app.get_webview_window("main") {
+            self.desktop
+                .pip
+                .restore_if_active(&win, &self.desktop.hit_state);
+        }
+    }
+
+    pub async fn shutdown_all(&self) {
+        self.recorder.finalize_all().await;
+        self.replay.shutdown_all().await;
+        self.backchannel.shutdown_all().await;
+        self.ptz.shutdown_all().await;
+        self.media.shutdown_all().await;
     }
 }
