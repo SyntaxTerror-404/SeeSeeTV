@@ -15,36 +15,36 @@
     if (e.button !== 0) return;
     dragPointerId = e.pointerId;
     dragging = true;
-    app.playbackScrubbing = true;
+    app.playback.playbackScrubbing = true;
     e.currentTarget.setPointerCapture(e.pointerId);
-    app.scrubTimeline(pctFromPointer(e.currentTarget, e.clientX), false);
+    app.playback.scrubTimeline(pctFromPointer(e.currentTarget, e.clientX), false);
   }
 
   function onScrubPointerMove(e: PointerEvent & { currentTarget: HTMLDivElement }) {
     if (!dragging || e.pointerId !== dragPointerId) return;
-    app.scrubTimeline(pctFromPointer(e.currentTarget, e.clientX), false);
+    app.playback.scrubTimeline(pctFromPointer(e.currentTarget, e.clientX), false);
   }
 
   function onScrubPointerUp(e: PointerEvent & { currentTarget: HTMLDivElement }) {
     if (!dragging || e.pointerId !== dragPointerId) return;
     dragging = false;
     dragPointerId = null;
-    app.playbackScrubbing = false;
+    app.playback.playbackScrubbing = false;
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
-    app.scrubTimeline(pctFromPointer(e.currentTarget, e.clientX), true);
+    app.playback.scrubTimeline(pctFromPointer(e.currentTarget, e.clientX), true);
   }
 
   function onScrubKeydown(e: KeyboardEvent) {
     if (e.key === 'ArrowLeft') {
       e.preventDefault();
       e.stopPropagation();
-      app.stepPlaybackSeconds(-10);
+      app.playback.stepPlaybackSeconds(-10);
     } else if (e.key === 'ArrowRight') {
       e.preventDefault();
       e.stopPropagation();
-      app.stepPlaybackSeconds(10);
+      app.playback.stepPlaybackSeconds(10);
     }
   }
 </script>
@@ -56,16 +56,16 @@
     <div class="flex shrink-0 items-center gap-1.5">
       <button
         type="button"
-        onclick={() => app.togglePlaybackPlay()}
-        aria-label={app.playbackPlaying ? 'Pause' : 'Play'}
+        onclick={() => app.playback.togglePlaybackPlay()}
+        aria-label={app.playback.playbackPlaying ? 'Pause' : 'Play'}
         class="inline-flex h-[28px] items-center justify-center rounded-[var(--r-ctrl)] bg-[var(--invert-bg)] px-2.5 text-[var(--invert-ink)] transition-opacity duration-150 hover:opacity-90 active:opacity-80"
       >
-        <Icon name={app.playbackPlaying ? 'pause' : 'play'} size={12} />
+        <Icon name={app.playback.playbackPlaying ? 'pause' : 'play'} size={12} />
       </button>
 
       <button
         type="button"
-        onclick={() => app.stepPlaybackSeconds(-10)}
+        onclick={() => app.playback.stepPlaybackSeconds(-10)}
         class="inline-flex h-[28px] items-center justify-center rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[12px] font-medium text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
       >
         −10s
@@ -73,7 +73,7 @@
 
       <button
         type="button"
-        onclick={() => app.stepPlaybackSeconds(10)}
+        onclick={() => app.playback.stepPlaybackSeconds(10)}
         class="inline-flex h-[28px] items-center justify-center rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[12px] font-medium text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
       >
         +10s
@@ -81,23 +81,23 @@
 
       <button
         type="button"
-        onclick={() => app.cyclePlaybackSpeed()}
+        onclick={() => app.playback.cyclePlaybackSpeed()}
         class="tabular inline-flex h-[28px] items-center justify-center rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[12px] font-medium text-[var(--ink-primary)] transition-colors duration-150 hover:bg-[var(--bg-hover)]"
       >
-        {app.playbackSpeed}×
+        {app.playback.playbackSpeed}×
       </button>
 
       <input
         type="date"
-        value={app.playbackDate}
-        onchange={(e) => void app.loadPlaybackSegments((e.currentTarget as HTMLInputElement).value)}
+        value={app.playback.playbackDate}
+        onchange={(e) => void app.playback.loadPlaybackSegments((e.currentTarget as HTMLInputElement).value)}
         aria-label="Recording date"
         class="tabular h-[28px] rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[12px] text-[var(--ink-primary)]"
       />
 
       <button
         type="button"
-        onclick={() => void app.captureSnapshot(true)}
+        onclick={() => void app.capture.captureSnapshot(true)}
         aria-label="Snapshot playback frame"
         title="Snapshot (Ctrl+S)"
         class="inline-flex h-[28px] items-center justify-center rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
@@ -112,7 +112,7 @@
       aria-label="Recording timeline"
       aria-valuemin={0}
       aria-valuemax={100}
-      aria-valuenow={Math.round(app.playbackPct)}
+      aria-valuenow={Math.round(app.playback.playbackPct)}
       onpointerdown={onScrubPointerDown}
       onpointermove={onScrubPointerMove}
       onpointerup={onScrubPointerUp}
@@ -145,7 +145,7 @@
         </g>
       </svg>
 
-      {#each app.playbackSegments as seg, idx (`${seg.recordingToken ?? idx}-${seg.startPct}`)}
+      {#each app.playback.playbackSegments as seg, idx (`${seg.recordingToken ?? idx}-${seg.startPct}`)}
         <div
           class="pointer-events-none absolute top-1.5 bottom-1.5 rounded-[1px] border {seg.kind === 'motion'
             ? 'border-[var(--status-warn)] bg-[var(--status-warn)]/35'
@@ -159,12 +159,12 @@
 
       <div
         class="pointer-events-none absolute top-0 bottom-0 w-0.5 bg-[var(--ink-primary)]"
-        style:left="{app.playbackPct}%"
+        style:left="{app.playback.playbackPct}%"
       ></div>
     </div>
 
     <div class="tabular shrink-0 text-[12px] font-medium text-[var(--ink-primary)]">
-      {app.playbackTimecode}
+      {app.playback.playbackTimecode}
     </div>
   </footer>
 {/if}

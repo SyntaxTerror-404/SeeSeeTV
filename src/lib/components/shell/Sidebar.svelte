@@ -78,7 +78,7 @@
 
     if (nextIds.some((id, idx) => id !== currentIds[idx])) {
       void app.reorderCameras(nextIds).catch((err) => {
-        app.captureError = err instanceof Error ? err.message : String(err);
+        app.capture.captureError = err instanceof Error ? err.message : String(err);
       });
     }
   }
@@ -93,7 +93,7 @@
     const [moved] = nextIds.splice(index, 1);
     nextIds.splice(targetIdx, 0, moved);
     void app.reorderCameras(nextIds).catch((err) => {
-      app.captureError = err instanceof Error ? err.message : String(err);
+      app.capture.captureError = err instanceof Error ? err.message : String(err);
     });
   }
 </script>
@@ -167,7 +167,7 @@
               data-delete-btn
               onclick={() =>
                 void app.deleteCamera(cam.id).catch((err) => {
-                  app.captureError = err instanceof Error ? err.message : String(err);
+                  app.capture.captureError = err instanceof Error ? err.message : String(err);
                 })}
               aria-label="Delete {cam.name}"
               title="Delete {cam.name}"

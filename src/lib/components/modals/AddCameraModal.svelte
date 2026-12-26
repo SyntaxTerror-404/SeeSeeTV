@@ -199,7 +199,7 @@
               {/each}
             </div>
           {/if}
-        {:else}
+        {:else if import.meta.env.DEV}
           {#each MOCK_DISCOVERED as dev (dev.id)}
             <div
               class="flex items-center justify-between rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2"

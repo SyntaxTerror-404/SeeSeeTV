@@ -37,9 +37,9 @@
     }
     pathError = null;
     if (kind === 'snapshot') {
-      app.setSnapshotDir(raw);
+      app.settings.setSnapshotDir(raw);
     } else {
-      app.setRecordingDir(raw);
+      app.settings.setRecordingDir(raw);
     }
   }
 
@@ -61,7 +61,7 @@
 
     const binding = serializeEventToBinding(e);
     if (binding) {
-      app.setKeybinding(capturingAction, binding);
+      app.settings.setKeybinding(capturingAction, binding);
       capturingAction = null;
     }
   }
@@ -74,8 +74,8 @@
       return;
     }
 
-    const selectedDevice = app.micDeviceId || null;
-    void app.refreshMicDevices();
+    const selectedDevice = app.settings.micDeviceId || null;
+    void app.settings.refreshMicDevices();
     void monitor
       .start(selectedDevice, (lvl) => {
         micLevel = lvl;
@@ -128,11 +128,11 @@
         </div>
         <div class="grid grid-cols-3 gap-1.5">
           {#each THEMES as t (t.id)}
-            {@const active = app.theme === t.id}
+            {@const active = app.settings.theme === t.id}
             <button
               type="button"
               aria-pressed={active}
-              onclick={() => app.setTheme(t.id)}
+              onclick={() => app.settings.setTheme(t.id)}
               class="rounded-[var(--r-ctrl)] border py-1.5 text-[12px] font-medium transition-colors duration-150 {active
                 ? 'border-[var(--invert-bg)] bg-[var(--invert-bg)] text-[var(--invert-ink)]'
                 : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'}"
@@ -154,14 +154,14 @@
           <button
             type="button"
             role="switch"
-            aria-checked={app.closeToTray}
+            aria-checked={app.settings.closeToTray}
             aria-label="Close to Tray"
-            onclick={() => app.setCloseToTray(!app.closeToTray)}
-            class="tabular shrink-0 rounded-[var(--r-ctrl)] border px-2.5 py-1 text-[11px] font-medium transition-colors duration-150 {app.closeToTray
+            onclick={() => app.settings.setCloseToTray(!app.settings.closeToTray)}
+            class="tabular shrink-0 rounded-[var(--r-ctrl)] border px-2.5 py-1 text-[11px] font-medium transition-colors duration-150 {app.settings.closeToTray
               ? 'border-[var(--invert-bg)] bg-[var(--invert-bg)] text-[var(--invert-ink)]'
               : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'}"
           >
-            {app.closeToTray ? 'On' : 'Off'}
+            {app.settings.closeToTray ? 'On' : 'Off'}
           </button>
         </div>
 
@@ -170,53 +170,53 @@
           <div class="flex shrink-0 items-center gap-1.5">
             <button
               type="button"
-              onclick={() => void app.checkForUpdates(false)}
-              disabled={app.updateChecking || app.updateInstalling}
+              onclick={() => void app.settings.checkForUpdates(false)}
+              disabled={app.settings.updateChecking || app.settings.updateInstalling}
               class="rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] disabled:opacity-50"
             >
-              {app.updateChecking ? 'Checking…' : 'Check Now'}
+              {app.settings.updateChecking ? 'Checking…' : 'Check Now'}
             </button>
             <button
               type="button"
               role="switch"
-              aria-checked={app.autoUpdate}
+              aria-checked={app.settings.autoUpdate}
               aria-label="Auto-Update"
-              onclick={() => app.setAutoUpdate(!app.autoUpdate)}
-              class="tabular rounded-[var(--r-ctrl)] border px-2.5 py-1 text-[11px] font-medium transition-colors duration-150 {app.autoUpdate
+              onclick={() => app.settings.setAutoUpdate(!app.settings.autoUpdate)}
+              class="tabular rounded-[var(--r-ctrl)] border px-2.5 py-1 text-[11px] font-medium transition-colors duration-150 {app.settings.autoUpdate
                 ? 'border-[var(--invert-bg)] bg-[var(--invert-bg)] text-[var(--invert-ink)]'
                 : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'}"
             >
-              {app.autoUpdate ? 'On' : 'Off'}
+              {app.settings.autoUpdate ? 'On' : 'Off'}
             </button>
           </div>
         </div>
 
-        {#if app.updateCheck}
+        {#if app.settings.updateCheck}
           <div class="flex items-center justify-between gap-2 rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-[11px]">
             <span
               class="tabular min-w-0 truncate text-[var(--ink-secondary)]"
-              title={app.updateCheck.message ?? ''}
+              title={app.settings.updateCheck.message ?? ''}
             >
-              {#if app.updateCheck.status === 'available'}
-                v{app.updateCheck.availableVersion}
-              {:else if app.updateCheck.status === 'up_to_date'}
-                v{app.updateCheck.currentVersion} · Current
-              {:else if app.updateCheck.status === 'unconfigured'}
-                v{app.updateCheck.currentVersion} · Unsigned build
-              {:else if app.updateCheck.status === 'offline'}
+              {#if app.settings.updateCheck.status === 'available'}
+                v{app.settings.updateCheck.availableVersion}
+              {:else if app.settings.updateCheck.status === 'up_to_date'}
+                v{app.settings.updateCheck.currentVersion} · Current
+              {:else if app.settings.updateCheck.status === 'unconfigured'}
+                v{app.settings.updateCheck.currentVersion} · Unsigned build
+              {:else if app.settings.updateCheck.status === 'offline'}
                 Offline
               {:else}
-                {app.updateCheck.message ?? 'Error'}
+                {app.settings.updateCheck.message ?? 'Error'}
               {/if}
             </span>
-            {#if app.updateCheck.status === 'available'}
+            {#if app.settings.updateCheck.status === 'available'}
               <button
                 type="button"
-                disabled={app.updateInstalling}
-                onclick={() => void app.installUpdate()}
+                disabled={app.settings.updateInstalling}
+                onclick={() => void app.settings.installUpdate()}
                 class="shrink-0 rounded-[var(--r-ctrl)] bg-[var(--invert-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--invert-ink)] hover:opacity-90 disabled:opacity-50"
               >
-                {app.updateInstalling ? 'Installing…' : 'Install'}
+                {app.settings.updateInstalling ? 'Installing…' : 'Install'}
               </button>
             {/if}
           </div>
@@ -231,7 +231,7 @@
           </div>
           <button
             type="button"
-            onclick={() => void app.refreshMicDevices()}
+            onclick={() => void app.settings.refreshMicDevices()}
             aria-label="Refresh microphones"
             class="flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--r-ctrl)] text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
           >
@@ -241,12 +241,12 @@
 
         <select
           aria-label="Microphone device"
-          value={app.micDeviceId}
-          onchange={(e) => app.setMicDeviceId((e.currentTarget as HTMLSelectElement).value)}
+          value={app.settings.micDeviceId}
+          onchange={(e) => app.settings.setMicDeviceId((e.currentTarget as HTMLSelectElement).value)}
           class="h-[30px] w-full min-w-0 truncate rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[12px] text-[var(--ink-primary)]"
         >
           <option value="">System Default</option>
-          {#each app.micDevices as mic (mic.deviceId)}
+          {#each app.settings.micDevices as mic (mic.deviceId)}
             <option value={mic.deviceId}>{mic.label}</option>
           {/each}
         </select>
@@ -272,7 +272,7 @@
           <span class="truncate text-[var(--ink-secondary)]">Snapshots</span>
           <input
             type="text"
-            value={app.snapshotDir}
+            value={app.settings.snapshotDir}
             placeholder="Default (Pictures\SeeSeeTV)"
             onchange={(e) => updateStorageDir('snapshot', (e.currentTarget as HTMLInputElement).value)}
             class="h-[28px] min-w-0 w-full rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[12px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)]"
@@ -282,7 +282,7 @@
           <span class="truncate text-[var(--ink-secondary)]">Recordings</span>
           <input
             type="text"
-            value={app.recordingDir}
+            value={app.settings.recordingDir}
             placeholder="Default (Videos\SeeSeeTV)"
             onchange={(e) => updateStorageDir('recording', (e.currentTarget as HTMLInputElement).value)}
             class="h-[28px] min-w-0 w-full rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[12px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)]"
@@ -295,9 +295,9 @@
           <span class="truncate text-[var(--ink-secondary)]">Template</span>
           <input
             type="text"
-            value={app.filenameTemplate}
+            value={app.settings.filenameTemplate}
             placeholder={'{camera}_{YYYY-MM-DD}_{HH-mm-ss}'}
-            onchange={(e) => app.setFilenameTemplate((e.currentTarget as HTMLInputElement).value)}
+            onchange={(e) => app.settings.setFilenameTemplate((e.currentTarget as HTMLInputElement).value)}
             class="tabular h-[28px] min-w-0 w-full rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-[12px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)]"
           />
         </label>
@@ -313,7 +313,7 @@
             type="button"
             onclick={() => {
               capturingAction = null;
-              app.resetKeybindings();
+              app.settings.resetKeybindings();
             }}
             class="rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
           >
@@ -336,7 +336,7 @@
                   ? 'border-[var(--invert-bg)] bg-[var(--invert-bg)] text-[var(--invert-ink)]'
                   : 'border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'}"
               >
-                {capturing ? 'Key…' : formatBinding(app.keybindings[item.action])}
+                {capturing ? 'Key…' : formatBinding(app.settings.keybindings[item.action])}
               </button>
             </div>
           {/each}

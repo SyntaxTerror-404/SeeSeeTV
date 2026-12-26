@@ -37,7 +37,7 @@ export class PlaybackStore {
 
   constructor(host: PlaybackHost) {
     this.host = host;
-    this.playbackSegments = host.isTauri() ? [] : MOCK_SEGMENTS;
+    this.playbackSegments = import.meta.env.DEV && !host.isTauri() ? MOCK_SEGMENTS : [];
   }
 
   get playbackSpeed(): number {
@@ -79,7 +79,7 @@ export class PlaybackStore {
     if (!cam) return;
 
     if (!this.host.isTauri()) {
-      this.playbackSegments = MOCK_SEGMENTS;
+      this.playbackSegments = import.meta.env.DEV ? MOCK_SEGMENTS : [];
       this.playbackError = null;
       return;
     }

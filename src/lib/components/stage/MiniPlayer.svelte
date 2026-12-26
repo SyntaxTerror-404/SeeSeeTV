@@ -20,8 +20,8 @@
     <!-- Top drag region + exit PiP -->
     <div
       data-tauri-drag-region
-      class="pointer-events-auto absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-2 bg-gradient-to-b from-black/75 to-transparent px-2.5 py-2 transition-opacity duration-150 {app.talkActive ||
-      app.activeCameraRecording
+      class="pointer-events-auto absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-2 bg-gradient-to-b from-black/75 to-transparent px-2.5 py-2 transition-opacity duration-150 {app.capture.talkActive ||
+      app.capture.activeCameraRecording
         ? 'opacity-100'
         : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'}"
     >
@@ -57,8 +57,8 @@
 
     <!-- Hover-only bottom controls -->
     <div
-      class="absolute bottom-2 left-1/2 z-20 flex max-w-[calc(100%-16px)] -translate-x-1/2 items-center gap-1 rounded-[var(--r-hud)] border border-white/20 bg-black/80 p-1 shadow-[var(--hud-shadow)] backdrop-blur-md transition-opacity duration-150 {app.talkActive ||
-      app.activeCameraRecording
+      class="absolute bottom-2 left-1/2 z-20 flex max-w-[calc(100%-16px)] -translate-x-1/2 items-center gap-1 rounded-[var(--r-hud)] border border-white/20 bg-black/80 p-1 shadow-[var(--hud-shadow)] backdrop-blur-md transition-opacity duration-150 {app.capture.talkActive ||
+      app.capture.activeCameraRecording
         ? 'opacity-100'
         : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'}"
     >
@@ -85,24 +85,24 @@
 
       <button
         type="button"
-        aria-pressed={app.muted}
-        onclick={() => app.toggleMute()}
-        aria-label={app.muted ? 'Unmute' : 'Mute'}
-        title={app.muted ? 'Unmute' : 'Mute'}
-        class="flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--r-ctrl)] transition-colors duration-150 {app.muted
+        aria-pressed={app.capture.muted}
+        onclick={() => app.capture.toggleMute()}
+        aria-label={app.capture.muted ? 'Unmute' : 'Mute'}
+        title={app.capture.muted ? 'Unmute' : 'Mute'}
+        class="flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--r-ctrl)] transition-colors duration-150 {app.capture.muted
           ? 'bg-white text-black'
           : 'text-white/80 hover:bg-white/15 hover:text-white'}"
       >
-        <Icon name={app.muted ? 'mute' : 'volume'} size={12} />
+        <Icon name={app.capture.muted ? 'mute' : 'volume'} size={12} />
       </button>
 
       <button
         type="button"
-        aria-pressed={app.talkActive}
-        onclick={() => app.toggleTalk()}
-        aria-label={app.talkActive ? 'Stop Talk' : 'Talk'}
+        aria-pressed={app.capture.talkActive}
+        onclick={() => app.capture.toggleTalk()}
+        aria-label={app.capture.talkActive ? 'Stop Talk' : 'Talk'}
         title="Talk"
-        class="flex h-6 shrink-0 items-center justify-center gap-1 rounded-[var(--r-ctrl)] px-1.5 text-[11px] font-medium transition-colors duration-150 {app.talkActive
+        class="flex h-6 shrink-0 items-center justify-center gap-1 rounded-[var(--r-ctrl)] px-1.5 text-[11px] font-medium transition-colors duration-150 {app.capture.talkActive
           ? 'bg-[var(--status-rec)] text-white'
           : 'text-white/80 hover:bg-white/15 hover:text-white'}"
       >
@@ -111,7 +111,7 @@
 
       <button
         type="button"
-        onclick={() => void app.captureSnapshot()}
+        onclick={() => void app.capture.captureSnapshot()}
         aria-label="Snapshot"
         title="Snapshot (Ctrl+S)"
         class="flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--r-ctrl)] text-white/80 transition-colors duration-150 hover:bg-white/15 hover:text-white"
@@ -121,17 +121,17 @@
 
       <button
         type="button"
-        aria-pressed={app.activeCameraRecording}
-        onclick={() => app.toggleRecord()}
-        aria-label={app.activeCameraRecording ? 'Stop Recording' : 'Record'}
+        aria-pressed={app.capture.activeCameraRecording}
+        onclick={() => app.capture.toggleRecord()}
+        aria-label={app.capture.activeCameraRecording ? 'Stop Recording' : 'Record'}
         title="Record Clip (Ctrl+R)"
-        class="tabular flex h-6 shrink-0 items-center justify-center gap-1 rounded-[var(--r-ctrl)] px-1.5 text-[11px] font-medium transition-colors duration-150 {app.activeCameraRecording
+        class="tabular flex h-6 shrink-0 items-center justify-center gap-1 rounded-[var(--r-ctrl)] px-1.5 text-[11px] font-medium transition-colors duration-150 {app.capture.activeCameraRecording
           ? 'bg-[var(--status-rec)] text-white'
           : 'text-white/80 hover:bg-white/15 hover:text-white'}"
       >
         <Icon name="record" size={11} />
-        {#if app.activeCameraRecording}
-          <span>{formatDuration(app.activeCameraRecordingSeconds)}</span>
+        {#if app.capture.activeCameraRecording}
+          <span>{formatDuration(app.capture.activeCameraRecordingSeconds)}</span>
         {/if}
       </button>
     </div>

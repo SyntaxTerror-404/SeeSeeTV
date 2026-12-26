@@ -21,6 +21,7 @@
   } = $props();
 
   const runningInTauri = isTauri();
+  const useMock = import.meta.env.DEV && !runningInTauri;
   let tileEl: HTMLDivElement | undefined = $state();
   let canvasEl: HTMLCanvasElement | undefined = $state();
   let videoEl: HTMLVideoElement | undefined = $state();
@@ -161,7 +162,7 @@
   });
 
   function drawScene() {
-    if (runningInTauri || !canvasEl) return;
+    if (!import.meta.env.DEV || runningInTauri || !canvasEl) return;
     const rect = canvasEl.getBoundingClientRect();
     if (rect.width === 0 || rect.height === 0) return;
 
@@ -286,7 +287,7 @@
   }
 
   $effect(() => {
-    if (runningInTauri) return;
+    if (!import.meta.env.DEV || runningInTauri) return;
     void camera.scene;
     void camera.panOffset;
     void camera.tiltOffset;
@@ -305,8 +306,8 @@
 
   $effect(() => {
     if (!runningInTauri || !videoEl) return;
-    const isMuted = app.isCameraMuted(camera.id) || camera.id !== app.activeCameraId;
-    const vol = app.getCameraVolume(camera.id) / 100;
+    const isMuted = app.capture.isCameraMuted(camera.id) || camera.id !== app.activeCameraId;
+    const vol = app.capture.getCameraVolume(camera.id) / 100;
     videoEl.muted = isMuted;
     videoEl.volume = Math.max(0, Math.min(1, vol));
   });
@@ -364,13 +365,13 @@
     : ''}"
   style:touch-action={digitalZoom > 1 ? 'none' : undefined}
 >
-  {#if runningInTauri}
+  {#if runningInTauri || !useMock}
     <video
       bind:this={videoEl}
       data-camera-id={camera.id}
       autoplay
       playsinline
-      muted={app.isCameraMuted(camera.id) || camera.id !== app.activeCameraId}
+      muted={app.capture.isCameraMuted(camera.id) || camera.id !== app.activeCameraId}
       class="absolute inset-0 block h-full w-full bg-black object-contain"
       style:transform={videoTransform}
     ></video>
@@ -416,7 +417,7 @@
           </button>
         {/if}
 
-        {#if app.talkActive && app.talkCameraId === camera.id}
+        {#if app.capture.talkActive && app.capture.talkCameraId === camera.id}
           <span
             class="tabular pointer-events-none inline-flex items-center gap-1.5 rounded-[var(--r-ctrl)] bg-[var(--status-rec)] px-2.5 py-1 text-[11px] font-medium text-white"
           >
@@ -425,12 +426,12 @@
           </span>
         {/if}
 
-        {#if app.isCameraRecording(camera.id)}
+        {#if app.capture.isCameraRecording(camera.id)}
           <span
             class="tabular pointer-events-none inline-flex items-center gap-1.5 rounded-[var(--r-ctrl)] bg-[var(--status-rec)] px-2.5 py-1 text-[11px] font-medium text-white"
           >
             <span class="h-[7px] w-[7px] rounded-full bg-white"></span>
-            <span>REC {formatDuration(app.getCameraRecordingSeconds(camera.id))}</span>
+            <span>REC {formatDuration(app.capture.getCameraRecordingSeconds(camera.id))}</span>
           </span>
         {/if}
       </div>

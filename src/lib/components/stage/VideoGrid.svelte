@@ -29,18 +29,18 @@
   let stripCameras = $derived(app.cameras.filter((c) => c.id !== app.activeCameraId).slice(0, 3));
 
   $effect(() => {
-    if (!runningInTauri || app.mode !== 'playback' || !replayVideoEl || !app.playbackSession) {
+    if (!runningInTauri || app.mode !== 'playback' || !replayVideoEl || !app.playback.playbackSession) {
       return;
     }
     replayStreamError = null;
-    const session = app.playbackSession;
+    const session = app.playback.playbackSession;
     const player = new Fmp4ReplayPlayer(replayVideoEl, session.wsUrl, session.bearerToken, {
-      onTime: (iso) => app.updatePlaybackTimeFromStream(iso),
+      onTime: (iso) => app.playback.updatePlaybackTimeFromStream(iso),
       onError: (msg) => {
         replayStreamError = msg;
       }
     });
-    player.setPlaying(app.playbackPlaying);
+    player.setPlaying(app.playback.playbackPlaying);
     activePlayer = player;
     return () => {
       if (activePlayer === player) {
@@ -52,8 +52,8 @@
 
   $effect(() => {
     if (!runningInTauri || app.mode !== 'playback' || !replayVideoEl) return;
-    activePlayer?.setPlaying(app.playbackPlaying);
-    if (app.playbackPlaying) {
+    activePlayer?.setPlaying(app.playback.playbackPlaying);
+    if (app.playback.playbackPlaying) {
       void replayVideoEl.play().catch(() => {});
     } else {
       replayVideoEl.pause();
@@ -95,14 +95,14 @@
           <span>·</span>
           <span>{app.activeCamera.name}</span>
           <span>·</span>
-          <span>{app.playbackSpeed}×</span>
+          <span>{app.playback.playbackSpeed}×</span>
         </span>
       </div>
 
-      {#if runningInTauri && (app.playbackError || replayStreamError || (!app.playbackLoading && app.playbackSegments.length === 0))}
+      {#if runningInTauri && (app.playback.playbackError || replayStreamError || (!app.playback.playbackLoading && app.playback.playbackSegments.length === 0))}
         <div class="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/60">
           <span class="rounded-[var(--r-ctrl)] border border-white/15 bg-black/80 px-3 py-1.5 text-[12px] text-white">
-            {app.playbackError ?? replayStreamError ?? 'No recordings on selected date'}
+            {app.playback.playbackError ?? replayStreamError ?? 'No recordings on selected date'}
           </span>
         </div>
       {/if}
@@ -149,21 +149,21 @@
   {/if}
 
   <!-- Snapshot & Capture Error Toasts -->
-  {#if app.snapshotToastVisible}
+  {#if app.capture.snapshotToastVisible}
     <div
       class="absolute top-3 right-3 z-20 flex items-center gap-2.5 rounded-[var(--r-panel)] border border-[var(--border-strong)] bg-[var(--hud-bg)] px-3 py-2 text-[12px] text-[var(--ink-primary)] shadow-[var(--hud-shadow)] backdrop-blur-md"
     >
-      <span class="tabular">Saved {app.snapshotFilename}</span>
+      <span class="tabular">Saved {app.capture.snapshotFilename}</span>
       <button
         type="button"
-        onclick={() => void app.copyLastSnapshot()}
+        onclick={() => void app.capture.copyLastSnapshot()}
         class="rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] font-medium transition-colors duration-150 hover:bg-[var(--bg-hover)]"
       >
-        {app.snapshotCopied ? 'Copied' : 'Copy'}
+        {app.capture.snapshotCopied ? 'Copied' : 'Copy'}
       </button>
       <button
         type="button"
-        onclick={() => void app.openLastSnapshotFolder()}
+        onclick={() => void app.capture.openLastSnapshotFolder()}
         class="rounded-[var(--r-ctrl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] font-medium transition-colors duration-150 hover:bg-[var(--bg-hover)]"
       >
         Folder
@@ -171,19 +171,19 @@
     </div>
   {/if}
 
-  {#if app.captureError}
+  {#if app.capture.captureError}
     <div
       role="alert"
-      class="absolute right-3 z-20 flex max-w-[360px] items-center gap-2.5 rounded-[var(--r-panel)] border border-[var(--border-strong)] bg-[var(--hud-bg)] px-3 py-2 text-[12px] text-[var(--ink-primary)] shadow-[var(--hud-shadow)] backdrop-blur-md {app.snapshotToastVisible
+      class="absolute right-3 z-20 flex max-w-[360px] items-center gap-2.5 rounded-[var(--r-panel)] border border-[var(--border-strong)] bg-[var(--hud-bg)] px-3 py-2 text-[12px] text-[var(--ink-primary)] shadow-[var(--hud-shadow)] backdrop-blur-md {app.capture.snapshotToastVisible
         ? 'top-14'
         : 'top-3'}"
     >
       <span class="h-[7px] w-[7px] shrink-0 rounded-full bg-[var(--status-warn)]"></span>
-      <span class="min-w-0 flex-1 truncate" title={app.captureError}>{app.captureError}</span>
+      <span class="min-w-0 flex-1 truncate" title={app.capture.captureError}>{app.capture.captureError}</span>
       <button
         type="button"
         aria-label="Dismiss error"
-        onclick={() => (app.captureError = null)}
+        onclick={() => (app.capture.captureError = null)}
         class="flex h-5 w-5 shrink-0 items-center justify-center rounded-[var(--r-ctrl)] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
       >
         <Icon name="close" size={11} />
@@ -194,7 +194,7 @@
   <!-- Auto-Hiding Hover HUD -->
   {#if app.mode === 'live' && app.activeCamera}
     <div
-      class="absolute bottom-3.5 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-[var(--r-hud)] border border-[var(--border-strong)] bg-[var(--hud-bg)] p-1.5 shadow-[var(--hud-shadow)] backdrop-blur-md transition-opacity duration-150 group-hover:opacity-100 {app.talkActive || app.activeCameraRecording
+      class="absolute bottom-3.5 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-[var(--r-hud)] border border-[var(--border-strong)] bg-[var(--hud-bg)] p-1.5 shadow-[var(--hud-shadow)] backdrop-blur-md transition-opacity duration-150 group-hover:opacity-100 {app.capture.talkActive || app.capture.activeCameraRecording
         ? 'opacity-100'
         : 'opacity-90 group-hover:opacity-100'}"
     >
@@ -212,39 +212,39 @@
 
       <button
         type="button"
-        aria-pressed={app.talkActive}
-        title={app.talkError ?? 'Talk (Space)'}
-        onclick={() => app.toggleTalk()}
-        class="inline-flex h-[30px] items-center gap-1.5 rounded-[var(--r-ctrl)] px-2.5 text-[12px] font-medium transition-colors duration-150 {app.talkActive
+        aria-pressed={app.capture.talkActive}
+        title={app.capture.talkError ?? 'Talk (Space)'}
+        onclick={() => app.capture.toggleTalk()}
+        class="inline-flex h-[30px] items-center gap-1.5 rounded-[var(--r-ctrl)] px-2.5 text-[12px] font-medium transition-colors duration-150 {app.capture.talkActive
           ? 'bg-[var(--status-rec)] text-white'
           : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'}"
       >
         <Icon name="mic" size={13} />
-        <span>{app.talkActive ? 'LIVE' : 'Talk'}</span>
+        <span>{app.capture.talkActive ? 'LIVE' : 'Talk'}</span>
       </button>
 
       <div class="flex items-center gap-1.5 pr-1">
         <button
           type="button"
-          aria-pressed={app.muted}
-          onclick={() => app.toggleMute()}
-          aria-label={app.muted ? 'Unmute' : 'Mute'}
-          class="inline-flex h-[30px] items-center justify-center rounded-[var(--r-ctrl)] px-2 transition-colors duration-150 {app.muted
+          aria-pressed={app.capture.muted}
+          onclick={() => app.capture.toggleMute()}
+          aria-label={app.capture.muted ? 'Unmute' : 'Mute'}
+          class="inline-flex h-[30px] items-center justify-center rounded-[var(--r-ctrl)] px-2 transition-colors duration-150 {app.capture.muted
             ? 'bg-[var(--invert-bg)] text-[var(--invert-ink)] hover:opacity-90 active:opacity-80'
             : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'}"
         >
-          <Icon name={app.muted ? 'mute' : 'volume'} size={13} />
+          <Icon name={app.capture.muted ? 'mute' : 'volume'} size={13} />
         </button>
 
         <input
           type="range"
           min="0"
           max="100"
-          value={app.volume}
+          value={app.capture.volume}
           aria-label="Volume"
           oninput={(e) =>
             app.activeCamera &&
-            app.setCameraVolume(app.activeCamera.id, Number((e.currentTarget as HTMLInputElement).value))}
+            app.capture.setCameraVolume(app.activeCamera.id, Number((e.currentTarget as HTMLInputElement).value))}
           class="h-1 w-14 cursor-pointer accent-[var(--ink-primary)]"
         />
       </div>
@@ -253,7 +253,7 @@
 
       <button
         type="button"
-        onclick={() => app.captureSnapshot()}
+        onclick={() => app.capture.captureSnapshot()}
         aria-label="Snapshot"
         title="Snapshot (Ctrl+S)"
         class="inline-flex h-[30px] items-center justify-center rounded-[var(--r-ctrl)] px-2 text-[var(--ink-secondary)] transition-colors duration-150 hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
@@ -263,15 +263,15 @@
 
       <button
         type="button"
-        aria-pressed={app.activeCameraRecording}
-        onclick={() => app.toggleRecord()}
+        aria-pressed={app.capture.activeCameraRecording}
+        onclick={() => app.capture.toggleRecord()}
         title="Record Clip (Ctrl+R)"
-        class="tabular inline-flex h-[30px] items-center gap-1.5 rounded-[var(--r-ctrl)] px-2.5 text-[12px] font-medium transition-colors duration-150 {app.activeCameraRecording
+        class="tabular inline-flex h-[30px] items-center gap-1.5 rounded-[var(--r-ctrl)] px-2.5 text-[12px] font-medium transition-colors duration-150 {app.capture.activeCameraRecording
           ? 'bg-[var(--status-rec)] text-white'
           : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'}"
       >
         <Icon name="record" size={12} />
-        <span>{app.activeCameraRecording ? formatDuration(app.activeCameraRecordingSeconds) : 'Rec'}</span>
+        <span>{app.capture.activeCameraRecording ? formatDuration(app.capture.activeCameraRecordingSeconds) : 'Rec'}</span>
       </button>
 
       <div class="mx-0.5 h-[18px] w-px bg-[var(--border-subtle)]"></div>

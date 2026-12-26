@@ -18,39 +18,27 @@ import {
   windowSetFullscreenState,
   windowTogglePip
 } from '../ipc/window';
-import type { Keybindings, ShortcutAction } from '../keybindings';
-import type { AudioInputDevice } from '../media/microphone';
+import { resolveTargetProfileToken, selectVisibleCameras } from '../cameraLayout';
 import type {
   CameraRecordDto,
   CameraStatusEvent,
-  DeviceInformationDto,
   HevcUnsupportedEvent,
-  PtzTourDto,
-  PtzTourStateEvent,
-  PtzTourStepDto,
-  RecordingTickEvent,
-  ReplaySessionDto,
-  SaveCameraInput,
-  UpdateCheckDto
+  SaveCameraInput
 } from '../ipc/types';
 import type {
   Camera,
   CameraStatus,
-  ImagingSettings,
-  IrMode,
   LayoutMode,
-  RecordingSegment,
   StreamMode,
-  StreamQuality,
-  ThemeMode
+  StreamQuality
 } from '../types';
 import { CaptureTalkbackStore } from './captureTalkback.svelte';
-import { createMockCamera, INITIAL_CAMERAS, MOCK_DISCOVERED, MOCK_SEGMENTS } from './mockData';
+import { createMockCamera, INITIAL_CAMERAS, MOCK_DISCOVERED } from './mockData';
 import { PlaybackStore } from './playback.svelte';
 import { PtzImagingStore } from './ptzImaging.svelte';
 import { SettingsStore } from './settings.svelte';
 
-export { MOCK_DISCOVERED, MOCK_SEGMENTS };
+export { MOCK_DISCOVERED, resolveTargetProfileToken };
 
 function recordToCamera(record: CameraRecordDto): Camera {
   const activeProfileToken =
@@ -110,23 +98,15 @@ function mapStreamStateToStatus(state: CameraStatusEvent['state']): CameraStatus
   }
 }
 
-export function resolveTargetProfileToken(
-  cam: Camera,
-  isFocusTile: boolean,
-  override?: StreamQuality
-): string | null {
-  const mainToken = cam.preferredProfileToken ?? cam.profiles?.[0]?.token ?? null;
-  const subToken = cam.substreamProfileToken ?? mainToken;
-  if (override === 'HD') return mainToken;
-  if (override === 'SD') return subToken;
-  return isFocusTile ? mainToken : subToken;
-}
-
 class AppStore {
   private readonly runningInTauri = isTauri();
 
-  cameras = $state<Camera[]>(this.runningInTauri ? [] : INITIAL_CAMERAS);
-  activeCameraId = $state<string>(this.runningInTauri ? '' : 'cam-living');
+  cameras = $state<Camera[]>(
+    import.meta.env.DEV && !this.runningInTauri ? INITIAL_CAMERAS : []
+  );
+  activeCameraId = $state<string>(
+    import.meta.env.DEV && !this.runningInTauri ? 'cam-living' : ''
+  );
   hevcAlerts = $state<Record<string, HevcUnsupportedEvent>>({});
   reconnectNonce = $state<Record<string, number>>({});
   qualityOverrides = $state<Record<string, StreamQuality>>({});
@@ -146,36 +126,36 @@ class AppStore {
   addCameraOpen = $state<boolean>(false);
   settingsOpen = $state<boolean>(false);
 
-  private readonly settingsStore: SettingsStore;
-  private readonly ptzImagingStore: PtzImagingStore;
-  private readonly captureTalkbackStore: CaptureTalkbackStore;
-  private readonly playbackStore: PlaybackStore;
+  readonly settings: SettingsStore;
+  readonly ptz: PtzImagingStore;
+  readonly capture: CaptureTalkbackStore;
+  readonly playback: PlaybackStore;
 
   constructor() {
     const checkTauri = () => this.runningInTauri;
     const getActive = () => this.activeCamera;
     const getById = (id: string) => this.cameras.find((c) => c.id === id);
 
-    this.captureTalkbackStore = new CaptureTalkbackStore({
+    this.capture = new CaptureTalkbackStore({
       isTauri: checkTauri,
       getActiveCamera: getActive,
       getCameras: () => this.cameras,
       getMode: () => this.mode,
-      getMicDeviceId: () => this.settingsStore.micDeviceId
+      getMicDeviceId: () => this.settings.micDeviceId
     });
 
-    this.settingsStore = new SettingsStore({
+    this.settings = new SettingsStore({
       isTauri: checkTauri,
-      onAudioSettingsLoaded: (audioByCam) => this.captureTalkbackStore.setLoadedAudio(audioByCam)
+      onAudioSettingsLoaded: (audioByCam) => this.capture.setLoadedAudio(audioByCam)
     });
 
-    this.ptzImagingStore = new PtzImagingStore({
+    this.ptz = new PtzImagingStore({
       isTauri: checkTauri,
       getActiveCamera: getActive,
       getCameraById: getById
     });
 
-    this.playbackStore = new PlaybackStore({
+    this.playback = new PlaybackStore({
       isTauri: checkTauri,
       getActiveCamera: getActive,
       getMode: () => this.mode
@@ -187,143 +167,8 @@ class AppStore {
   }
 
   get visibleCameras(): Camera[] {
-    if (this.layout === '1x1') {
-      return this.activeCamera ? [this.activeCamera] : [];
-    }
-    if (this.layout === 'focus') {
-      if (!this.activeCamera) return [];
-      const strip = this.cameras.filter((c) => c.id !== this.activeCamera!.id).slice(0, 3);
-      return [this.activeCamera, ...strip];
-    }
-    const maxSlots = this.layout === '1x2' ? 2 : this.layout === '2x2' ? 4 : 9;
-    const slice = this.cameras.slice(0, maxSlots);
-    const active = this.activeCamera;
-    if (active && !slice.some((c) => c.id === active.id) && slice.length > 0) {
-      return [...slice.slice(0, maxSlots - 1), active];
-    }
-    return slice;
+    return selectVisibleCameras(this.cameras, this.activeCamera, this.layout);
   }
-
-  // --- Settings delegation ---
-  get theme(): ThemeMode { return this.settingsStore.theme; }
-  get micDeviceId(): string { return this.settingsStore.micDeviceId; }
-  get micDevices(): AudioInputDevice[] { return this.settingsStore.micDevices; }
-  get snapshotDir(): string { return this.settingsStore.snapshotDir; }
-  get recordingDir(): string { return this.settingsStore.recordingDir; }
-  get filenameTemplate(): string { return this.settingsStore.filenameTemplate; }
-  get closeToTray(): boolean { return this.settingsStore.closeToTray; }
-  get autoUpdate(): boolean { return this.settingsStore.autoUpdate; }
-  get keybindings(): Keybindings { return this.settingsStore.keybindings; }
-  get appVersion(): string { return this.settingsStore.appVersion; }
-  get updateCheck(): UpdateCheckDto | null { return this.settingsStore.updateCheck; }
-  get updateChecking(): boolean { return this.settingsStore.updateChecking; }
-  get updateInstalling(): boolean { return this.settingsStore.updateInstalling; }
-
-  setTheme(mode: ThemeMode) { this.settingsStore.setTheme(mode); }
-  loadAppSettings() { return this.settingsStore.loadFromDisk(); }
-  refreshMicDevices() { return this.settingsStore.refreshMicDevices(); }
-  setMicDeviceId(deviceId: string) { this.settingsStore.setMicDeviceId(deviceId); }
-  setSnapshotDir(dir: string) { this.settingsStore.setSnapshotDir(dir); }
-  setRecordingDir(dir: string) { this.settingsStore.setRecordingDir(dir); }
-  setFilenameTemplate(template: string) { this.settingsStore.setFilenameTemplate(template); }
-  setCloseToTray(enabled: boolean) { this.settingsStore.setCloseToTray(enabled); }
-  setAutoUpdate(enabled: boolean) { this.settingsStore.setAutoUpdate(enabled); }
-  setKeybinding(action: ShortcutAction, binding: string) { this.settingsStore.setKeybinding(action, binding); }
-  resetKeybindings() { this.settingsStore.resetKeybindings(); }
-  checkForUpdates(silent = false) { return this.settingsStore.checkForUpdates(silent); }
-  installUpdate() { return this.settingsStore.installUpdate(); }
-
-  // --- Capture & Talkback delegation ---
-  get talkActive(): boolean { return this.captureTalkbackStore.talkActive; }
-  get talkMode(): 'off' | 'ptt' | 'toggle' { return this.captureTalkbackStore.talkMode; }
-  get talkCameraId(): string | null { return this.captureTalkbackStore.talkCameraId; }
-  get talkError(): string | null { return this.captureTalkbackStore.talkError; }
-  get muted(): boolean { return this.captureTalkbackStore.muted; }
-  get volume(): number { return this.captureTalkbackStore.volume; }
-  get recordingByCamera(): Record<string, RecordingTickEvent> { return this.captureTalkbackStore.recordingByCamera; }
-  get activeCameraRecording(): boolean { return this.captureTalkbackStore.activeCameraRecording; }
-  get activeCameraRecordingSeconds(): number { return this.captureTalkbackStore.activeCameraRecordingSeconds; }
-  get snapshotToastVisible(): boolean { return this.captureTalkbackStore.snapshotToastVisible; }
-  get snapshotFilename(): string { return this.captureTalkbackStore.snapshotFilename; }
-  get lastSnapshotPath(): string { return this.captureTalkbackStore.lastSnapshotPath; }
-  get snapshotCopied(): boolean { return this.captureTalkbackStore.snapshotCopied; }
-  get captureError(): string | null { return this.captureTalkbackStore.captureError; }
-  set captureError(val: string | null) { this.captureTalkbackStore.captureError = val; }
-
-  isCameraMuted(cameraId: string) { return this.captureTalkbackStore.isCameraMuted(cameraId); }
-  getCameraVolume(cameraId: string) { return this.captureTalkbackStore.getCameraVolume(cameraId); }
-  isCameraRecording(cameraId: string) { return this.captureTalkbackStore.isCameraRecording(cameraId); }
-  getCameraRecordingSeconds(cameraId: string) { return this.captureTalkbackStore.getCameraRecordingSeconds(cameraId); }
-  startTalk(mode: 'ptt' | 'toggle') { return this.captureTalkbackStore.startTalk(mode); }
-  stopTalk() { this.captureTalkbackStore.stopTalk(); }
-  toggleTalk() { this.captureTalkbackStore.toggleTalk(); }
-  toggleMute(cameraId?: string) { this.captureTalkbackStore.toggleMute(cameraId); }
-  muteAll() { this.captureTalkbackStore.muteAll(); }
-  setCameraVolume(cameraId: string, volume: number) { this.captureTalkbackStore.setCameraVolume(cameraId, volume); }
-  toggleRecord() { this.captureTalkbackStore.toggleRecord(); }
-  captureSnapshot(preferFallback = false) { return this.captureTalkbackStore.captureSnapshot(preferFallback); }
-  copyLastSnapshot() { return this.captureTalkbackStore.copyLastSnapshot(); }
-  openLastSnapshotFolder() { return this.captureTalkbackStore.openLastSnapshotFolder(); }
-  dismissSnapshotToast() { this.captureTalkbackStore.dismissSnapshotToast(); }
-
-  // --- PTZ & Imaging delegation ---
-  get ptzSpeed(): number { return this.ptzImagingStore.ptzSpeed; }
-  set ptzSpeed(val: number) { this.ptzImagingStore.ptzSpeed = val; }
-  get ptzBusy(): boolean { return this.ptzImagingStore.ptzBusy; }
-  get ptzError(): string | null { return this.ptzImagingStore.ptzError; }
-  set ptzError(val: string | null) { this.ptzImagingStore.ptzError = val; }
-  get patrolStateByCamera(): Record<string, PtzTourStateEvent> { return this.ptzImagingStore.patrolStateByCamera; }
-  get patrolActive(): boolean { return this.ptzImagingStore.patrolActive; }
-  get deviceInfoByCamera(): Record<string, DeviceInformationDto> { return this.ptzImagingStore.deviceInfoByCamera; }
-  get imagingBusy(): boolean { return this.ptzImagingStore.imagingBusy; }
-  get imagingError(): string | null { return this.ptzImagingStore.imagingError; }
-  get clockSyncFeedback(): string | null { return this.ptzImagingStore.clockSyncFeedback; }
-  get rebootFeedback(): string | null { return this.ptzImagingStore.rebootFeedback; }
-  get rebootConfirming(): boolean { return this.ptzImagingStore.rebootConfirming; }
-  set rebootConfirming(val: boolean) { this.ptzImagingStore.rebootConfirming = val; }
-
-  loadPtzData(cameraId: string, syncRemote = false) { return this.ptzImagingStore.loadPtzData(cameraId, syncRemote); }
-  startPtzMove(pan: number, tilt: number, zoom = 0) { this.ptzImagingStore.startPtzMove(pan, tilt, zoom); }
-  stopPtz(fallbackToActive = true) { this.ptzImagingStore.stopPtz(fallbackToActive); }
-  gotoPreset(hotkeyOrId: number | string) { return this.ptzImagingStore.gotoPreset(hotkeyOrId); }
-  savePreset(name: string, hotkey: number | null) { return this.ptzImagingStore.savePreset(name, hotkey); }
-  removePreset(presetId: string) { return this.ptzImagingStore.removePreset(presetId); }
-  syncPresets() { return this.ptzImagingStore.syncPresets(); }
-  saveTour(name: string, steps: PtzTourStepDto[], tourId?: string): Promise<PtzTourDto | null> {
-    return this.ptzImagingStore.saveTour(name, steps, tourId);
-  }
-  deleteTour(tourId: string) { return this.ptzImagingStore.deleteTour(tourId); }
-  togglePatrol(tourId?: string) { return this.ptzImagingStore.togglePatrol(tourId); }
-  stopPatrol(cameraId?: string) { return this.ptzImagingStore.stopPatrol(cameraId); }
-  loadImagingAndDeviceInfo(cameraId: string) { return this.ptzImagingStore.loadImagingAndDeviceInfo(cameraId); }
-  setIrMode(ir: IrMode) { this.ptzImagingStore.setIrMode(ir); }
-  updateImaging<K extends keyof ImagingSettings>(key: K, value: ImagingSettings[K]) {
-    this.ptzImagingStore.updateImaging(key, value);
-  }
-  resetImaging() { return this.ptzImagingStore.resetImaging(); }
-  syncCameraClock() { return this.ptzImagingStore.syncCameraClock(); }
-  rebootCamera() { return this.ptzImagingStore.rebootCamera(); }
-
-  // --- Playback delegation ---
-  get playbackPlaying(): boolean { return this.playbackStore.playbackPlaying; }
-  get playbackDate(): string { return this.playbackStore.playbackDate; }
-  get playbackPct(): number { return this.playbackStore.playbackPct; }
-  get playbackSpeed(): number { return this.playbackStore.playbackSpeed; }
-  get playbackTimecode(): string { return this.playbackStore.playbackTimecode; }
-  get playbackSegments(): RecordingSegment[] { return this.playbackStore.playbackSegments; }
-  get playbackLoading(): boolean { return this.playbackStore.playbackLoading; }
-  get playbackError(): string | null { return this.playbackStore.playbackError; }
-  get playbackSession(): ReplaySessionDto | null { return this.playbackStore.playbackSession; }
-  get playbackScrubbing(): boolean { return this.playbackStore.playbackScrubbing; }
-  set playbackScrubbing(val: boolean) { this.playbackStore.playbackScrubbing = val; }
-
-  stopPlaybackSession() { this.playbackStore.stopPlaybackSession(); }
-  loadPlaybackSegments(dateIso?: string) { return this.playbackStore.loadPlaybackSegments(dateIso); }
-  updatePlaybackTimeFromStream(currentIso: string) { this.playbackStore.updatePlaybackTimeFromStream(currentIso); }
-  scrubTimeline(pct: number, commit = true) { this.playbackStore.scrubTimeline(pct, commit); }
-  stepPlaybackSeconds(deltaSeconds: number) { this.playbackStore.stepPlaybackSeconds(deltaSeconds); }
-  cyclePlaybackSpeed() { this.playbackStore.cyclePlaybackSpeed(); }
-  togglePlaybackPlay() { this.playbackStore.togglePlaybackPlay(); }
 
   // --- Core camera & workspace coordination ---
   isCameraFocusTile(camId: string): boolean {
@@ -371,13 +216,13 @@ class AppStore {
     const unlistenHevc = await onCameraHevcUnsupported((ev) => {
       this.hevcAlerts = { ...this.hevcAlerts, [ev.cameraId]: ev };
     });
-    const unlistenTour = await onPtzTourState((ev) => this.ptzImagingStore.applyTourStateEvent(ev));
-    const unlistenRec = await onRecordingTick((ev) => this.captureTalkbackStore.applyRecordingTick(ev));
+    const unlistenTour = await onPtzTourState((ev) => this.ptz.applyTourStateEvent(ev));
+    const unlistenRec = await onRecordingTick((ev) => this.capture.applyRecordingTick(ev));
     const unlistenTrayAction = await onTrayAction((ev) => {
       if (ev.action === 'mute_all') {
-        this.muteAll();
+        this.capture.muteAll();
       } else if (ev.action === 'snapshot_active') {
-        void this.captureSnapshot();
+        void this.capture.captureSnapshot();
       } else if (ev.action === 'toggle_pip') {
         void this.togglePip();
       }
@@ -385,24 +230,24 @@ class AppStore {
     const unlistenTrayVis = await onTrayVisibility((ev) => {
       this.trayHidden = ev.hidden;
       if (ev.hidden) {
-        this.stopTalk();
-        this.stopPtz();
-        this.ptzImagingStore.clearAllPatrolStates();
-        this.stopPlaybackSession();
+        this.capture.stopTalk();
+        this.ptz.stopPtz();
+        this.ptz.clearAllPatrolStates();
+        this.playback.stopPlaybackSession();
       } else if (this.mode === 'playback') {
-        void this.loadPlaybackSegments();
+        void this.playback.loadPlaybackSegments();
       }
     });
 
-    const detachTheme = this.settingsStore.attachSystemThemeListener();
+    const detachTheme = this.settings.attachSystemThemeListener();
 
-    await this.settingsStore.loadFromDisk();
+    await this.settings.loadFromDisk();
     await this.refreshCameras();
-    this.settingsStore.loadRuntimeInfo();
+    this.settings.loadRuntimeInfo();
 
     return () => {
-      this.stopTalk();
-      this.stopPlaybackSession();
+      this.capture.stopTalk();
+      this.playback.stopPlaybackSession();
       detachTheme();
       unlistenStatus();
       unlistenHevc();
@@ -427,7 +272,7 @@ class AppStore {
     }
     this.syncVisibleStreamProfiles();
     if (this.activeCameraId) {
-      void this.loadPtzData(this.activeCameraId, false);
+      void this.ptz.loadPtzData(this.activeCameraId, false);
     }
   }
 
@@ -470,11 +315,11 @@ class AppStore {
   }
 
   async deleteCamera(id: string): Promise<void> {
-    if (this.playbackStore.playbackCameraId === id) {
-      this.stopPlaybackSession();
+    if (this.playback.playbackCameraId === id) {
+      this.playback.stopPlaybackSession();
     }
-    this.ptzImagingStore.cleanupCamera(id);
-    this.captureTalkbackStore.cleanupCamera(id);
+    this.ptz.cleanupCamera(id);
+    this.capture.cleanupCamera(id);
     if (this.runningInTauri) {
       await ipcDeleteCamera(id);
     }
@@ -547,20 +392,20 @@ class AppStore {
   }
 
   selectCamera(id: string) {
-    if (this.talkActive && this.talkCameraId && this.talkCameraId !== id) {
-      this.stopTalk();
+    if (this.capture.talkActive && this.capture.talkCameraId && this.capture.talkCameraId !== id) {
+      this.capture.stopTalk();
     }
-    this.ptzImagingStore.stopMovingIfNot(id);
+    this.ptz.stopMovingIfNot(id);
     this.activeCameraId = id;
-    this.ptzImagingStore.clearSelectionFeedback();
+    this.ptz.clearSelectionFeedback();
     this.syncVisibleStreamProfiles();
     if (this.mode === 'playback') {
-      void this.loadPlaybackSegments();
+      void this.playback.loadPlaybackSegments();
     }
     if (this.runningInTauri) {
-      void this.loadPtzData(id, false);
+      void this.ptz.loadPtzData(id, false);
       if (this.inspectorOpen && this.inspectorTab === 'imaging') {
-        void this.loadImagingAndDeviceInfo(id);
+        void this.ptz.loadImagingAndDeviceInfo(id);
       }
     }
   }
@@ -572,9 +417,9 @@ class AppStore {
   toggleInspector() {
     this.inspectorOpen = !this.inspectorOpen;
     if (this.inspectorOpen && this.activeCameraId && this.runningInTauri) {
-      void this.loadPtzData(this.activeCameraId, false);
+      void this.ptz.loadPtzData(this.activeCameraId, false);
       if (this.inspectorTab === 'imaging') {
-        void this.loadImagingAndDeviceInfo(this.activeCameraId);
+        void this.ptz.loadImagingAndDeviceInfo(this.activeCameraId);
       }
     }
   }
@@ -582,7 +427,7 @@ class AppStore {
   setInspectorTab(tab: 'ptz' | 'imaging') {
     this.inspectorTab = tab;
     if (tab === 'imaging' && this.activeCameraId && this.runningInTauri) {
-      void this.loadImagingAndDeviceInfo(this.activeCameraId);
+      void this.ptz.loadImagingAndDeviceInfo(this.activeCameraId);
     }
   }
 
@@ -618,14 +463,14 @@ class AppStore {
 
   setMode(next: StreamMode) {
     if (next === this.mode) return;
-    if (next !== 'live' && this.talkActive) {
-      this.stopTalk();
+    if (next !== 'live' && this.capture.talkActive) {
+      this.capture.stopTalk();
     }
     this.mode = next;
     if (next === 'playback') {
-      void this.loadPlaybackSegments();
+      void this.playback.loadPlaybackSegments();
     } else {
-      this.stopPlaybackSession();
+      this.playback.stopPlaybackSession();
     }
   }
 
@@ -711,6 +556,7 @@ class AppStore {
   }
 
   addCamera(name: string, ip: string) {
+    if (!import.meta.env.DEV) return;
     const newCam = createMockCamera(name, ip);
     this.cameras.push(newCam);
     this.activeCameraId = newCam.id;
