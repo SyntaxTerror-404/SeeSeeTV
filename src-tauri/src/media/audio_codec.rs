@@ -1,5 +1,5 @@
 use bytes::Bytes;
-use symphonia::core::audio::{AudioBufferRef, Layout, SampleBuffer, Signal};
+use symphonia::core::audio::{AudioBufferRef, Layout, SampleBuffer, Signal, SignalSpec};
 use symphonia::core::codecs::{CodecParameters, Decoder, DecoderOptions, CODEC_TYPE_AAC};
 use symphonia::core::formats::Packet;
 
@@ -138,10 +138,42 @@ pub fn encode_pcm_i16_le_for_backchannel(
     }
 }
 
+const PCMU_20MS_BYTES: usize = 160;
+
+/// Continuously resamples mono PCM to `dst_rate` u-law, carrying fractional phase across frames.
+fn resample_continuous_to_ulaw(
+    mono: &[i16],
+    src_rate: u32,
+    dst_rate: u32,
+    phase: &mut f64,
+    out: &mut Vec<u8>,
+) {
+    if mono.is_empty() || src_rate == 0 || dst_rate == 0 {
+        return;
+    }
+    let step = src_rate as f64 / dst_rate as f64;
+    let len_f = mono.len() as f64;
+    while *phase < len_f {
+        let idx0 = (phase.floor() as usize).min(mono.len() - 1);
+        let idx1 = (idx0 + 1).min(mono.len() - 1);
+        let frac = *phase - idx0 as f64;
+        let s0 = f64::from(mono[idx0]);
+        let s1 = f64::from(mono[idx1]);
+        let interp = (s0 + (s1 - s0) * frac).round().clamp(-32768.0, 32767.0) as i16;
+        out.push(pcm_i16_to_ulaw(interp));
+        *phase += step;
+    }
+    *phase -= len_f;
+}
+
 /// Pure-Rust AAC-LC -> 8 kHz G.711 u-law transcoder for WebRTC browser playback.
 pub struct AacToPcmuTranscoder {
     decoder: Box<dyn Decoder>,
     sample_rate: u32,
+    resample_phase: f64,
+    sample_buf: Option<(usize, SignalSpec, SampleBuffer<i16>)>,
+    mono_buf: Vec<i16>,
+    pcmu_pending: Vec<u8>,
 }
 
 fn resolve_decoded_rate_and_channels(
@@ -181,6 +213,10 @@ impl AacToPcmuTranscoder {
         Ok(Self {
             decoder,
             sample_rate: sample_rate.max(8_000),
+            resample_phase: 0.0,
+            sample_buf: None,
+            mono_buf: Vec::with_capacity(2048),
+            pcmu_pending: Vec::with_capacity(512),
         })
     }
 
@@ -213,18 +249,36 @@ impl AacToPcmuTranscoder {
             return Ok(Vec::new());
         }
 
-        let mut sample_buf = SampleBuffer::<i16>::new(frames as u64, spec);
+        let needs_alloc = !matches!(
+            &self.sample_buf,
+            Some((cap, prev_spec, _)) if *cap >= frames && *prev_spec == spec
+        );
+        if needs_alloc {
+            self.sample_buf = Some((frames, spec, SampleBuffer::<i16>::new(frames as u64, spec)));
+        }
+        let (_, _, sample_buf) = self.sample_buf.as_mut().unwrap();
         sample_buf.copy_interleaved_ref(decoded);
-        let interleaved = sample_buf.samples();
+        let interleaved = &sample_buf.samples()[..frames * ch_count];
 
-        let mut mono = Vec::with_capacity(frames);
+        self.mono_buf.clear();
         for frame in interleaved.chunks(ch_count) {
             let sum: i32 = frame.iter().map(|&s| i32::from(s)).sum();
-            mono.push((sum / ch_count as i32) as i16);
+            self.mono_buf.push((sum / ch_count as i32) as i16);
         }
 
-        let resampled = resample_mono_i16(&mono, src_rate, 8_000);
-        Ok(resampled.into_iter().map(pcm_i16_to_ulaw).collect())
+        resample_continuous_to_ulaw(
+            &self.mono_buf,
+            src_rate,
+            8_000,
+            &mut self.resample_phase,
+            &mut self.pcmu_pending,
+        );
+
+        let emit_len = (self.pcmu_pending.len() / PCMU_20MS_BYTES) * PCMU_20MS_BYTES;
+        if emit_len == 0 {
+            return Ok(Vec::new());
+        }
+        Ok(self.pcmu_pending.drain(..emit_len).collect())
     }
 }
 
@@ -308,5 +362,29 @@ mod tests {
         );
         // Zero rate falls back to configured rate, zero channels clamps to 1
         assert_eq!(resolve_decoded_rate_and_channels(0, 0, 16_000), (16_000, 1));
+    }
+
+    #[test]
+    fn continuous_resampler_preserves_fractional_phase_without_drift() {
+        use super::resample_continuous_to_ulaw;
+
+        // 3 * 1024 = 3072 samples at 48 kHz -> exact 512 samples at 8 kHz (6:1)
+        let frame_48k = vec![0i16; 1024];
+        let mut phase = 0.0;
+        let mut out = Vec::new();
+        for _ in 0..3 {
+            resample_continuous_to_ulaw(&frame_48k, 48_000, 8_000, &mut phase, &mut out);
+        }
+        assert_eq!(out.len(), 512);
+
+        // 1000 * 1024 = 1,024,000 samples at 44.1 kHz -> ~185,759.6 samples at 8 kHz
+        let frame_44k = vec![0i16; 1024];
+        let mut phase_44k = 0.0;
+        let mut out_44k = Vec::new();
+        for _ in 0..1000 {
+            resample_continuous_to_ulaw(&frame_44k, 44_100, 8_000, &mut phase_44k, &mut out_44k);
+        }
+        let expected = (1_024_000.0 * 8_000.0) / 44_100.0;
+        assert!((out_44k.len() as f64 - expected).abs() <= 1.0);
     }
 }

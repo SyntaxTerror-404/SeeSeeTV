@@ -65,7 +65,7 @@ export class MicCapture {
     const constraints: MediaStreamConstraints = {
       audio: deviceId
         ? {
-            deviceId: { exact: deviceId },
+            deviceId: { ideal: deviceId },
             echoCancellation: true,
             noiseSuppression: true,
             autoGainControl: true
@@ -197,7 +197,7 @@ export class MicLevelMonitor {
 
     this.active = true;
     const stream = await navigator.mediaDevices.getUserMedia({
-      audio: deviceId ? { deviceId: { exact: deviceId } } : true,
+      audio: deviceId ? { deviceId: { ideal: deviceId } } : true,
       video: false
     });
     if (!this.active) {
